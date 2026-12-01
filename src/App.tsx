@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ChangeEvent } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import {
@@ -11,7 +11,7 @@ import { inspectSQLiteFile, importSQLitePreview } from './lib/sqliteImport'
 import type { ImportPreview } from './lib/sqliteImport'
 
 type TxType = 'income' | 'expense' | 'transfer'
-type Tab = 'overview' | 'transactions' | 'accounts' | 'recurring' | 'goals' | 'reports' | 'categories' | 'import'
+type Tab = 'overview' | 'transactions' | 'accounts' | 'recurring' | 'goals' | 'reports' | 'categories' | 'calendar' | 'import'
 type Account = { id:string; name:string; opening_balance:number; currency:string; notes:string }
 type Tx = { id:string; description:string; amount:number; type:TxType; occurred_on:string; category:string|null; account_id:string|null; to_account_id:string|null; recurring_rule_id:string|null; notes:string|null }
 type Recurring = { id:string; description:string; amount:number; type:TxType; category:string|null; account_id:string|null; to_account_id:string|null; frequency:'weekly'|'monthly'|'yearly'; next_due:string; active:boolean; day_of_month:number; start_date:string|null; end_date:string|null; notes:string|null }
@@ -39,6 +39,9 @@ export default function App() {
   const [email,setEmail]=useState('')
   const [sent,setSent]=useState(false)
   const [tab,setTab]=useState<Tab>('overview')
+  const [dashboardMonth,setDashboardMonth]=useState(monthNow())
+  const [calendarMonth,setCalendarMonth]=useState(monthNow())
+  const autoGenerationDone=useRef(false)
   const [accounts,setAccounts]=useState<Account[]>([])
   const [transactions,setTransactions]=useState<Tx[]>([])
   const [recurring,setRecurring]=useState<Recurring[]>([])
@@ -97,16 +100,22 @@ export default function App() {
   useEffect(()=>{if(session)void loadAll()},[session])
 
   const stats=useMemo(()=>{
-    const income=transactions.filter(t=>t.type==='income').reduce((s,t)=>s+Number(t.amount),0)
-    const expense=transactions.filter(t=>t.type==='expense').reduce((s,t)=>s+Number(t.amount),0)
-    const balances=accounts.map(a=>Number(a.opening_balance)+transactions.reduce((v,t)=>{
+    const monthRows=transactions.filter(t=>t.occurred_on.startsWith(dashboardMonth))
+    const income=monthRows.filter(t=>t.type==='income').reduce((s,t)=>s+Number(t.amount),0)
+    const expense=monthRows.filter(t=>t.type==='expense').reduce((s,t)=>s+Number(t.amount),0)
+    const asOfToday=transactions.filter(t=>t.occurred_on<=today())
+    const balances=accounts.map(a=>Number(a.opening_balance)+asOfToday.reduce((v,t)=>{
       if(t.account_id===a.id){if(t.type==='income')return v+Number(t.amount);if(t.type==='expense'||t.type==='transfer')return v-Number(t.amount)}
       if(t.type==='transfer'&&t.to_account_id===a.id)return v+Number(t.amount)
       return v
     },0))
-    const unassigned=transactions.filter(t=>!t.account_id&&t.type!=='transfer').reduce((s,t)=>s+(t.type==='income'?Number(t.amount):-Number(t.amount)),0)
+    const unassigned=asOfToday.filter(t=>!t.account_id&&t.type!=='transfer').reduce((s,t)=>s+(t.type==='income'?Number(t.amount):-Number(t.amount)),0)
     return {income,expense,balance:balances.reduce((s,n)=>s+n,0)+unassigned}
-  },[accounts,transactions])
+  },[accounts,transactions,dashboardMonth])
+  const dashboardCategories=useMemo(()=>Object.entries(
+    transactions.filter(t=>t.type==='expense'&&t.occurred_on.startsWith(dashboardMonth))
+      .reduce<Record<string,number>>((acc,t)=>{const k=t.category||'Senza categoria';acc[k]=(acc[k]||0)+Number(t.amount);return acc}, {})
+  ).sort((a,b)=>b[1]-a[1]),[transactions,dashboardMonth])
 
   async function login(e:FormEvent) {
     e.preventDefault();if(!supabase)return
