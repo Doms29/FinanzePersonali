@@ -108,7 +108,7 @@ export async function inspectSQLiteFile(file: File): Promise<ImportPreview> {
       totalIncome:payload.transactions.filter(t=>kindOf(t.kind)==='income').reduce((s,t)=>s+t.amount,0),
       totalExpense:payload.transactions.filter(t=>kindOf(t.kind)==='expense').reduce((s,t)=>s+t.amount,0),
       transferCount:payload.transactions.filter(t=>kindOf(t.kind)==='transfer').length,
-      dateRange:{from:dates[0]??null,to:dates.at(-1)??null},
+      dateRange:{from:dates[0]??null,to:dates[dates.length-1]??null},
       fingerprint
     }
   } finally { db.close() }
