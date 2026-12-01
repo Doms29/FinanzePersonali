@@ -58,6 +58,8 @@ export async function inspectSQLiteFile(file: File): Promise<ImportPreview> {
   const SQL = await initSqlJs({ locateFile: () => wasmUrl })
   const db = new SQL.Database(bytes)
   try {
+    const integrity=db.exec('PRAGMA integrity_check')[0]?.values?.[0]?.[0]
+    if(integrity!=='ok')throw new Error('Il database SQLite non supera il controllo di integrità: '+String(integrity??'nessun risultato'))
     const tableResult = db.exec("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
     const present = new Set((tableResult[0]?.values ?? []).map(r => String(r[0])))
     const missingTables = TABLES.filter(t => !present.has(t))
@@ -90,8 +92,11 @@ export async function inspectSQLiteFile(file: File): Promise<ImportPreview> {
     for (const r of recurringRows) {
       if (r.account_id != null && !accountIds.has(String(r.account_id))) throw new Error(`La ricorrenza ${r.id} fa riferimento a un conto inesistente.`)
       if (!validMonth(asText(r.start_month))) throw new Error(`La ricorrenza ${r.id} contiene un mese iniziale non valido.`)
+      if (asNum(r.amount)<=0) throw new Error(`Importo non valido nella ricorrenza ${r.id}.`)
+      if (asNum(r.day,1)<1 || asNum(r.day,1)>31) throw new Error(`Giorno del mese non valido nella ricorrenza ${r.id}.`)
       if (kindOf(r.kind) === 'transfer') throw new Error(`La ricorrenza ${r.id} è un giroconto, ma il database desktop non contiene un conto di destinazione per le regole ricorrenti. Modificala nel desktop oppure escludila prima dell'importazione.`)
       if (asText(r.end_month) && !validMonth(asText(r.end_month))) throw new Error(`La ricorrenza ${r.id} contiene un mese finale non valido.`)
+      if (asText(r.end_month) && asText(r.end_month)<asText(r.start_month)) throw new Error(`La ricorrenza ${r.id} termina prima del mese iniziale.`)
       if (asText(r.last_generated) && !validMonth(asText(r.last_generated))) throw new Error(`La ricorrenza ${r.id} contiene un ultimo mese generato non valido.`)
     }
     const dates = transactionRows.map(r=>asText(r.tx_date)).filter(x=>/^\d{4}-\d{2}-\d{2}$/.test(x)).sort()
