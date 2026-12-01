@@ -10,3 +10,9 @@ backup_update_*/
 dist/
 build/
 *.spec
+
+# Local secrets and financial data
+.env.local
+*.db
+*.sqlite
+*.sqlite3
