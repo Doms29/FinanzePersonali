@@ -1,61 +1,335 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { FormEvent } from 'react'
-import { ArrowDownLeft, ArrowUpRight, Wallet, Plus, LogOut, RefreshCw, Smartphone, X } from 'lucide-react'
+import type { FormEvent, ChangeEvent } from 'react'
+import type { Session } from '@supabase/supabase-js'
+import {
+  ArrowDownLeft, ArrowLeftRight, ArrowUpRight, BarChart3, CalendarDays, CheckCircle2,
+  ChevronDown, Download, FileUp, LayoutDashboard, LogOut, Pencil, Plus, Receipt,
+  RefreshCw, Repeat, Search, Tags, Target, Trash2, Wallet, WalletCards, X
+} from 'lucide-react'
 import { isConfigured, supabase } from './lib/supabase'
+import { inspectSQLiteFile, importSQLitePreview } from './lib/sqliteImport'
+import type { ImportPreview } from './lib/sqliteImport'
 
-type Tx = { id: string; description: string; amount: number; type: 'income' | 'expense'; occurred_on: string; category: string | null }
-const euro = (n: number) => new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(n)
+type TxType = 'income' | 'expense' | 'transfer'
+type Tab = 'overview' | 'transactions' | 'accounts' | 'recurring' | 'goals' | 'reports' | 'categories' | 'import'
+type Account = { id:string; name:string; opening_balance:number; currency:string; notes:string }
+type Tx = { id:string; description:string; amount:number; type:TxType; occurred_on:string; category:string|null; account_id:string|null; to_account_id:string|null; recurring_rule_id:string|null; notes:string|null }
+type Recurring = { id:string; description:string; amount:number; type:TxType; category:string|null; account_id:string|null; to_account_id:string|null; frequency:'weekly'|'monthly'|'yearly'; next_due:string; active:boolean; day_of_month:number; start_date:string|null; end_date:string|null; notes:string|null }
+type Goal = { id:string; name:string; target_amount:number; current_amount:number; target_date:string|null; notes:string }
+type Category = { id:string; name:string; kind:string; color:string }
+const euro = (n:number) => new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'}).format(n)
+const today = () => { const d=new Date(); return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-') }
+const monthNow = () => today().slice(0,7)
+const dateLabel = (s:string) => s ? new Date(s+'T12:00:00').toLocaleDateString('it-IT') : '—'
+const kindLabel = (t:TxType) => t==='income'?'Entrata':t==='expense'?'Uscita':'Giroconto'
+const errorText = (e:unknown) => e instanceof Error ? e.message : String(e)
+const emptyTx = () => ({description:'',amount:'',type:'expense' as TxType,occurred_on:today(),category:'',account_id:'',to_account_id:'',notes:''})
+const emptyGoal = () => ({name:'',target_amount:'',current_amount:'0',target_date:'',notes:''})
+const emptyRecurring = () => ({description:'',amount:'',type:'expense' as TxType,category:'',account_id:'',to_account_id:'',frequency:'monthly' as 'weekly'|'monthly'|'yearly',next_due:today(),active:true,day_of_month:Number(today().slice(8,10)),start_date:today(),end_date:'',notes:''})
+function addInterval(value:string, frequency:Recurring['frequency'], day:number) {
+  const d=new Date(value+'T12:00:00')
+  if(frequency==='weekly') d.setDate(d.getDate()+7)
+  else if(frequency==='yearly') { const month=d.getMonth(); d.setFullYear(d.getFullYear()+1); d.setDate(Math.min(day,new Date(d.getFullYear(),month+1,0).getDate())) }
+  else { const first=new Date(d.getFullYear(),d.getMonth()+1,1,12); d.setDate(1); d.setMonth(d.getMonth()+1); d.setDate(Math.min(day,new Date(first.getFullYear(),first.getMonth()+1,0).getDate())) }
+  return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')
+}
 export default function App() {
-  const [session, setSession] = useState<any>(null)
-  const [email, setEmail] = useState('')
-  const [sent, setSent] = useState(false)
-  const [rows, setRows] = useState<Tx[]>([])
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
-  const [showForm, setShowForm] = useState(false)
-  const [description, setDescription] = useState('')
-  const [amount, setAmount] = useState('')
-  const [type, setType] = useState<'income' | 'expense'>('expense')
-  const [date, setDate] = useState(new Date().toISOString().slice(0,10))
-  useEffect(() => {
-    if (!supabase) return
-    supabase.auth.getSession().then(({ data }) => setSession(data.session))
-    const { data } = supabase.auth.onAuthStateChange((_event, next) => setSession(next))
-    return () => data.subscription.unsubscribe()
-  }, [])
-  async function load() {
-    if (!supabase || !session) return
-    setLoading(true); setError('')
-    const { data, error } = await supabase.from('transactions').select('id,description,amount,type,occurred_on,category').order('occurred_on', { ascending: false }).limit(100)
-    if (error) setError(error.message); else setRows((data || []) as Tx[])
+  const [session,setSession]=useState<Session|null>(null)
+  const [authReady,setAuthReady]=useState(false)
+  const [email,setEmail]=useState('')
+  const [sent,setSent]=useState(false)
+  const [tab,setTab]=useState<Tab>('overview')
+  const [accounts,setAccounts]=useState<Account[]>([])
+  const [transactions,setTransactions]=useState<Tx[]>([])
+  const [recurring,setRecurring]=useState<Recurring[]>([])
+  const [goals,setGoals]=useState<Goal[]>([])
+  const [categories,setCategories]=useState<Category[]>([])
+  const [loading,setLoading]=useState(false)
+  const [busy,setBusy]=useState(false)
+  const [error,setError]=useState('')
+  const [notice,setNotice]=useState('')
+  const [txForm,setTxForm]=useState(emptyTx())
+  const [editingTx,setEditingTx]=useState<string|null>(null)
+  const [accountForm,setAccountForm]=useState({name:'',opening_balance:'0',notes:''})
+  const [editingAccount,setEditingAccount]=useState<string|null>(null)
+  const [recForm,setRecForm]=useState(emptyRecurring())
+  const [editingRec,setEditingRec]=useState<string|null>(null)
+  const [goalForm,setGoalForm]=useState(emptyGoal())
+  const [editingGoal,setEditingGoal]=useState<string|null>(null)
+  const [categoryForm,setCategoryForm]=useState({name:'',kind:'both'})
+  const [filters,setFilters]=useState({search:'',type:'all',account:'all',month:'all',category:'all'})
+  const [reportMonth,setReportMonth]=useState(monthNow())
+  const [importPreview,setImportPreview]=useState<ImportPreview|null>(null)
+  const [importResult,setImportResult]=useState<{accounts:number;transactions:number;recurring:number;goals:number;skipped:number}|null>(null)
+  const [importFileName,setImportFileName]=useState('')
+  const [importBusy,setImportBusy]=useState(false)
+
+  useEffect(()=>{
+    if(!supabase){setAuthReady(true);return}
+    let active=true
+    supabase.auth.getSession().then(({data})=>{if(active){setSession(data.session);setAuthReady(true)}})
+    const {data}=supabase.auth.onAuthStateChange((_event,next)=>{setSession(next);setAuthReady(true)})
+    return ()=>{active=false;data.subscription.unsubscribe()}
+  },[])
+
+  async function loadAll() {
+    if(!supabase||!session)return
+    setLoading(true);setError('')
+    const results=await Promise.all([
+      supabase.from('accounts').select('*').order('created_at',{ascending:true}),
+      supabase.from('transactions').select('*').order('occurred_on',{ascending:false}).limit(3000),
+      supabase.from('recurring_rules').select('*').order('next_due',{ascending:true}),
+      supabase.from('savings_goals').select('*').order('created_at',{ascending:false}),
+      supabase.from('categories').select('*').order('name',{ascending:true})
+    ])
+    const failed=results.find(r=>r.error)
+    if(failed?.error) setError(failed.error.message)
+    else {
+      setAccounts((results[0].data??[]) as Account[])
+      setTransactions((results[1].data??[]) as Tx[])
+      setRecurring((results[2].data??[]) as Recurring[])
+      setGoals((results[3].data??[]) as Goal[])
+      setCategories((results[4].data??[]) as Category[])
+    }
     setLoading(false)
   }
-  useEffect(() => { void load() }, [session])
-  const totals = useMemo(() => rows.reduce((a, r) => { a[r.type] += Number(r.amount); return a }, { income: 0, expense: 0 }), [rows])
-  async function login(e: FormEvent) {
-    e.preventDefault(); if (!supabase) return
-    const { error } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: window.location.origin } })
-    if (error) setError(error.message); else setSent(true)
+  useEffect(()=>{if(session)void loadAll()},[session])
+
+  const stats=useMemo(()=>{
+    const income=transactions.filter(t=>t.type==='income').reduce((s,t)=>s+Number(t.amount),0)
+    const expense=transactions.filter(t=>t.type==='expense').reduce((s,t)=>s+Number(t.amount),0)
+    const balances=accounts.map(a=>Number(a.opening_balance)+transactions.reduce((v,t)=>{
+      if(t.account_id===a.id){if(t.type==='income')return v+Number(t.amount);if(t.type==='expense'||t.type==='transfer')return v-Number(t.amount)}
+      if(t.type==='transfer'&&t.to_account_id===a.id)return v+Number(t.amount)
+      return v
+    },0))
+    const unassigned=transactions.filter(t=>!t.account_id&&t.type!=='transfer').reduce((s,t)=>s+(t.type==='income'?Number(t.amount):-Number(t.amount)),0)
+    return {income,expense,balance:balances.reduce((s,n)=>s+n,0)+unassigned}
+  },[accounts,transactions])
+
+  async function login(e:FormEvent) {
+    e.preventDefault();if(!supabase)return
+    setBusy(true);setError('')
+    const {error}=await supabase.auth.signInWithOtp({email,options:{emailRedirectTo:window.location.origin}})
+    if(error)setError(error.message);else setSent(true)
+    setBusy(false)
   }
-  async function add(e: FormEvent) {
-    e.preventDefault(); if (!supabase || !session?.user?.id || !description.trim() || Number(amount) <= 0) return
-    const { error } = await supabase.from('transactions').insert({ user_id: session.user.id, description: description.trim(), amount: Number(amount), type, occurred_on: date })
-    if (error) setError(error.message); else { setDescription(''); setAmount(''); setShowForm(false); await load() }
+  async function logout(){await supabase?.auth.signOut();setTransactions([]);setAccounts([])}
+
+  async function ensureCategory(name:string,kind:TxType) {
+    if(!supabase||!session||!name.trim())return
+    const scope=kind==='transfer'?'transfer':kind
+    const exists=categories.some(c=>c.name.toLocaleLowerCase('it')===name.trim().toLocaleLowerCase('it')&&(c.kind===scope||c.kind==='both'))
+    if(!exists){
+      const {error}=await supabase.from('categories').insert({user_id:session.user.id,name:name.trim(),kind:scope})
+      if(error&&error.code!=='23505')throw error
+    }
   }
-  async function remove(id: string) {
-    if (!supabase || !window.confirm('Eliminare questo movimento?')) return
-    const { error } = await supabase.from('transactions').delete().eq('id', id)
-    if (error) setError(error.message); else await load()
+  function newTransaction(){setEditingTx(null);setTxForm({...emptyTx(),account_id:accounts[0]?.id??''});setError('');setNotice('')}
+  function editTransaction(t:Tx){setEditingTx(t.id);setTxForm({description:t.description,amount:String(t.amount),type:t.type,occurred_on:t.occurred_on,category:t.category??'',account_id:t.account_id??'',to_account_id:t.to_account_id??'',notes:t.notes??''});setError('');setNotice('');setTab('transactions')}
+  async function saveTransaction(e:FormEvent) {
+    e.preventDefault();if(!supabase||!session)return
+    if(Number(txForm.amount)<=0){setError('Inserisci un importo maggiore di zero.');return}
+    if(txForm.type==='transfer'&&(!txForm.account_id||!txForm.to_account_id||txForm.account_id===txForm.to_account_id)){setError('Per un giroconto seleziona due conti diversi.');return}
+    setBusy(true);setError('')
+    try{
+      await ensureCategory(txForm.category,txForm.type)
+      const payload={description:txForm.description.trim(),amount:Number(txForm.amount),type:txForm.type,occurred_on:txForm.occurred_on,category:txForm.category.trim()||null,account_id:txForm.account_id||null,to_account_id:txForm.type==='transfer'?txForm.to_account_id||null:null,notes:txForm.notes.trim()||null}
+      const result=editingTx
+        ? await supabase.from('transactions').update(payload).eq('id',editingTx)
+        : await supabase.from('transactions').insert({...payload,user_id:session.user.id})
+      if(result.error)throw result.error
+      setNotice(editingTx?'Movimento aggiornato.':'Movimento salvato correttamente.')
+      setTxForm(emptyTx());setEditingTx(null);await loadAll()
+    }catch(e){setError(errorText(e))}
+    setBusy(false)
   }
-  if (!isConfigured) return <main className="setup"><div className="setup-card"><div className="logo"><Wallet /></div><p className="eyebrow">FINANZE PERSONALI · CLOUD</p><h1>Il tuo denaro,<br/>sempre con te.</h1><p>La nuova applicazione è stata inizializzata. Per collegarla al database personale serve configurare il progetto Supabase e le variabili d'ambiente.</p><div className="notice">Configurazione richiesta: <code>VITE_SUPABASE_URL</code> e <code>VITE_SUPABASE_ANON_KEY</code>. Non inserire mai la service role key nell'app.</div><span className="muted">Windows · macOS · iPhone · Android</span></div></main>
-  if (!session) return <main className="setup"><form className="setup-card" onSubmit={login}><div className="logo"><Wallet /></div><p className="eyebrow">FINANZE PERSONALI · CLOUD</p><h1>Accedi al<br/>tuo spazio.</h1><p>Inserisci la tua email: riceverai un link sicuro per accedere.</p><label>Email</label><input type="email" required value={email} onChange={e=>setEmail(e.target.value)} placeholder="nome@email.com"/><button className="primary full">Invia link di accesso</button>{sent && <p className="success">Controlla la tua casella email per il link di accesso.</p>}{error && <p className="error">{error}</p>}</form></main>
-  return <main className="app"><header><div className="brand"><div className="logo small"><Wallet/></div><div><b>Finanze Personali</b><span>Il tuo quadro finanziario</span></div></div><div className="header-actions"><button className="icon-btn" onClick={()=>void load()} aria-label="Aggiorna"><RefreshCw size={18}/></button><button className="icon-btn" onClick={()=>supabase?.auth.signOut()} aria-label="Esci"><LogOut size={18}/></button></div></header>
-    <section className="welcome"><div><p className="eyebrow">PANORAMICA</p><h1>Buonasera.</h1><p className="muted">Ecco la situazione dei tuoi movimenti.</p></div><div className="device"><Smartphone size={17}/> Sincronizzato sul cloud</div></section>
-    {error && <div className="error-banner">{error}</div>}
-    <section className="stats"><article className="stat balance"><div className="stat-head"><span>Saldo netto dei movimenti</span><Wallet size={19}/></div><strong>{euro(totals.income-totals.expense)}</strong><small>Totale dei movimenti caricati</small></article><article className="stat"><div className="stat-head"><span>Entrate</span><ArrowDownLeft className="green"/></div><strong>{euro(totals.income)}</strong><small>Movimenti registrati</small></article><article className="stat"><div className="stat-head"><span>Uscite</span><ArrowUpRight className="red"/></div><strong>{euro(totals.expense)}</strong><small>Movimenti registrati</small></article></section>
-    <section className="transactions"><div className="section-head"><div><p className="eyebrow">ATTIVITÀ RECENTE</p><h2>Movimenti</h2></div><button className="primary" onClick={()=>setShowForm(true)}><Plus size={18}/> Nuovo movimento</button></div>
-    {showForm && <form className="entry-form" onSubmit={add}><div className="form-top"><b>Nuovo movimento</b><button type="button" className="icon-btn" onClick={()=>setShowForm(false)}><X size={18}/></button></div><div className="type-switch"><button type="button" className={type==='expense'?'selected':''} onClick={()=>setType('expense')}>Uscita</button><button type="button" className={type==='income'?'selected':''} onClick={()=>setType('income')}>Entrata</button></div><label>Descrizione</label><input required value={description} onChange={e=>setDescription(e.target.value)} placeholder="Es. Spesa supermercato"/><div className="form-grid"><div><label>Importo (€)</label><input required type="number" min="0.01" step="0.01" value={amount} onChange={e=>setAmount(e.target.value)} placeholder="0,00"/></div><div><label>Data</label><input required type="date" value={date} onChange={e=>setDate(e.target.value)}/></div></div><button className="primary full">Salva movimento</button></form>}
-    {loading ? <div className="empty">Caricamento…</div> : rows.length===0 ? <div className="empty">Non ci sono ancora movimenti. Aggiungi la prima entrata o uscita.</div> : <div className="list">{rows.map(r=><article className="tx" key={r.id}><div className={'tx-icon '+r.type}>{r.type==='income'?<ArrowDownLeft/>:<ArrowUpRight/>}</div><div className="tx-main"><b>{r.description}</b><span>{r.category || (r.type==='income'?'Entrata':'Uscita')} · {new Date(r.occurred_on+'T12:00:00').toLocaleDateString('it-IT')}</span></div><strong className={r.type==='income'?'green':'red'}>{r.type==='income'?'+':'−'}{euro(Number(r.amount))}</strong><button className="delete" onClick={()=>void remove(r.id)} aria-label="Elimina">×</button></article>)}</div>}</section>
-    <footer>Finanze Personali · I tuoi dati sono privati e accessibili solo dal tuo account.</footer>
+  async function deleteTransaction(id:string){
+    if(!supabase||!window.confirm('Eliminare definitivamente questo movimento?'))return
+    const {error}=await supabase.from('transactions').delete().eq('id',id)
+    if(error)setError(error.message);else{setNotice('Movimento eliminato.');await loadAll()}
+  }
+  function txCsv(){
+    const headers=['Data','Tipo','Descrizione','Categoria','Importo','Conto','Conto destinazione','Note']
+    const lines=transactions.map(t=>[t.occurred_on,kindLabel(t.type),t.description,t.category??'',String(t.amount),accounts.find(a=>a.id===t.account_id)?.name??'',accounts.find(a=>a.id===t.to_account_id)?.name??'',t.notes??''])
+    const csv=[headers,...lines].map(row=>row.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\r\n')
+    const blob=new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'})
+    const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='finanze-personali-movimenti.csv';a.click();URL.revokeObjectURL(url)
+  }
+
+  async function saveAccount(e:FormEvent) {
+    e.preventDefault();if(!supabase||!session||!accountForm.name.trim())return
+    setBusy(true);setError('')
+    const payload={name:accountForm.name.trim(),opening_balance:Number(accountForm.opening_balance)||0,notes:accountForm.notes.trim()}
+    const result=editingAccount?await supabase.from('accounts').update(payload).eq('id',editingAccount):await supabase.from('accounts').insert({...payload,user_id:session.user.id,currency:'EUR'})
+    if(result.error)setError(result.error.message);else{setAccountForm({name:'',opening_balance:'0',notes:''});setEditingAccount(null);setNotice('Conto salvato.');await loadAll()}
+    setBusy(false)
+  }
+  async function deleteAccount(id:string){
+    if(!supabase||!window.confirm('Eliminare il conto? I movimenti collegati resteranno nello storico senza conto associato.'))return
+    const {error}=await supabase.from('accounts').delete().eq('id',id)
+    if(error)setError(error.message);else{setNotice('Conto eliminato.');await loadAll()}
+  }
+  async function saveRecurring(e:FormEvent) {
+    e.preventDefault();if(!supabase||!session)return
+    if(Number(recForm.amount)<=0){setError('Inserisci un importo valido.');return}
+    if(recForm.type==='transfer'&&(!recForm.account_id||!recForm.to_account_id||recForm.account_id===recForm.to_account_id)){setError('Seleziona due conti diversi per il giroconto.');return}
+    setBusy(true);setError('')
+    try{
+      await ensureCategory(recForm.category,recForm.type)
+      const payload={description:recForm.description.trim(),amount:Number(recForm.amount),type:recForm.type,category:recForm.category.trim()||null,account_id:recForm.account_id||null,to_account_id:recForm.type==='transfer'?recForm.to_account_id||null:null,frequency:recForm.frequency,next_due:recForm.next_due,active:recForm.active,day_of_month:Number(recForm.day_of_month),start_date:recForm.start_date||null,end_date:recForm.end_date||null,notes:recForm.notes.trim()}
+      const result=editingRec?await supabase.from('recurring_rules').update(payload).eq('id',editingRec):await supabase.from('recurring_rules').insert({...payload,user_id:session.user.id})
+      if(result.error)throw result.error
+      setRecForm(emptyRecurring());setEditingRec(null);setNotice('Ricorrenza salvata.');await loadAll()
+    }catch(e){setError(errorText(e))}
+    setBusy(false)
+  }
+  function editRecurring(r:Recurring){
+    setEditingRec(r.id);setRecForm({description:r.description,amount:String(r.amount),type:r.type,category:r.category??'',account_id:r.account_id??'',to_account_id:r.to_account_id??'',frequency:r.frequency,next_due:r.next_due,active:r.active,day_of_month:r.day_of_month||1,start_date:r.start_date??r.next_due,end_date:r.end_date??'',notes:r.notes??''})
+  }
+  async function deleteRecurring(id:string){
+    if(!supabase||!window.confirm('Eliminare questa regola ricorrente? I movimenti già generati non verranno cancellati.'))return
+    const {error}=await supabase.from('recurring_rules').delete().eq('id',id)
+    if(error)setError(error.message);else{setNotice('Ricorrenza eliminata.');await loadAll()}
+  }
+  async function generateDue(){
+    if(!supabase||!session)return
+    setBusy(true);setError('')
+    let generated=0
+    try{
+      for(const rule of recurring.filter(r=>r.active&&r.next_due<=today())){
+        let due=rule.next_due, count=0
+        while(due<=today()&&count<36){
+          const existing=await supabase.from('transactions').select('id').eq('recurring_rule_id',rule.id).eq('occurred_on',due).maybeSingle()
+          if(existing.error)throw existing.error
+          if(!existing.data){
+            const ins=await supabase.from('transactions').insert({user_id:session.user.id,description:rule.description,amount:rule.amount,type:rule.type,category:rule.category,account_id:rule.account_id,to_account_id:rule.to_account_id,recurring_rule_id:rule.id,occurred_on:due})
+            if(ins.error&&ins.error.code!=='23505')throw ins.error
+            if(!ins.error)generated++
+          }
+          due=addInterval(due,rule.frequency,rule.day_of_month||1);count++
+        }
+        const upd=await supabase.from('recurring_rules').update({next_due:due,last_generated_on:today()}).eq('id',rule.id)
+        if(upd.error)throw upd.error
+      }
+      setNotice(generated?(`Generati ${generated} movimenti ricorrenti.`):'Non ci sono movimenti ricorrenti da generare oggi.')
+      await loadAll()
+    }catch(e){setError(errorText(e))}
+    setBusy(false)
+  }
+
+  async function saveGoal(e:FormEvent) {
+    e.preventDefault();if(!supabase||!session)return
+    if(Number(goalForm.target_amount)<=0||Number(goalForm.current_amount)<0){setError('Controlla gli importi dell’obiettivo.');return}
+    setBusy(true);setError('')
+    const payload={name:goalForm.name.trim(),target_amount:Number(goalForm.target_amount),current_amount:Number(goalForm.current_amount),target_date:goalForm.target_date||null,notes:goalForm.notes.trim()}
+    const result=editingGoal?await supabase.from('savings_goals').update(payload).eq('id',editingGoal):await supabase.from('savings_goals').insert({...payload,user_id:session.user.id})
+    if(result.error)setError(result.error.message);else{setGoalForm(emptyGoal());setEditingGoal(null);setNotice('Obiettivo salvato.');await loadAll()}
+    setBusy(false)
+  }
+  function editGoal(g:Goal){setEditingGoal(g.id);setGoalForm({name:g.name,target_amount:String(g.target_amount),current_amount:String(g.current_amount),target_date:g.target_date??'',notes:g.notes??''})}
+  async function deleteGoal(id:string){
+    if(!supabase||!window.confirm('Eliminare questo obiettivo?'))return
+    const {error}=await supabase.from('savings_goals').delete().eq('id',id)
+    if(error)setError(error.message);else{setNotice('Obiettivo eliminato.');await loadAll()}
+  }
+  async function addCategory(e:FormEvent){
+    e.preventDefault();if(!supabase||!session||!categoryForm.name.trim())return
+    const {error}=await supabase.from('categories').insert({user_id:session.user.id,name:categoryForm.name.trim(),kind:categoryForm.kind})
+    if(error)setError(error.message);else{setCategoryForm({name:'',kind:'both'});setNotice('Categoria aggiunta.');await loadAll()}
+  }
+  async function deleteCategory(id:string){
+    if(!supabase||!window.confirm('Eliminare questa categoria? Lo storico dei movimenti manterrà il testo della categoria.'))return
+    const {error}=await supabase.from('categories').delete().eq('id',id)
+    if(error)setError(error.message);else{setNotice('Categoria eliminata.');await loadAll()}
+  }
+
+  async function inspectFile(e:ChangeEvent<HTMLInputElement>){
+    const file=e.target.files?.[0];if(!file)return
+    setImportBusy(true);setError('');setImportPreview(null);setImportResult(null);setImportFileName(file.name)
+    try{const p=await inspectSQLiteFile(file);setImportPreview(p);setNotice('Analisi completata. Il database non è ancora stato importato.')}
+    catch(err){setError(errorText(err))}
+    setImportBusy(false);e.target.value=''
+  }
+  async function runImport(){
+    if(!importPreview)return
+    if(!window.confirm('Avviare l’importazione? I dati esistenti non saranno cancellati; i record già importati verranno saltati.'))return
+    setImportBusy(true);setError('')
+    try{const result=await importSQLitePreview(importPreview);setImportResult(result);setNotice('Importazione completata.');await loadAll()}
+    catch(e){setError(errorText(e))}
+    setImportBusy(false)
+  }
+
+  const filtered=useMemo(()=>transactions.filter(t=>{
+    const term=filters.search.trim().toLocaleLowerCase('it')
+    return (!term||[t.description,t.category??'',t.notes??''].some(v=>v.toLocaleLowerCase('it').includes(term)))
+      &&(filters.type==='all'||t.type===filters.type)
+      &&(filters.account==='all'||t.account_id===filters.account||t.to_account_id===filters.account)
+      &&(filters.month==='all'||t.occurred_on.startsWith(filters.month))
+      &&(filters.category==='all'||t.category===filters.category)
+  }),[transactions,filters])
+  const reportRows=transactions.filter(t=>t.occurred_on.startsWith(reportMonth))
+  const reportIncome=reportRows.filter(t=>t.type==='income').reduce((s,t)=>s+Number(t.amount),0)
+  const reportExpense=reportRows.filter(t=>t.type==='expense').reduce((s,t)=>s+Number(t.amount),0)
+  const categoryTotals=Object.entries(reportRows.filter(t=>t.type!=='transfer').reduce<Record<string,number>>((a,t)=>{const k=t.category||'Senza categoria';a[k]=(a[k]||0)+(t.type==='income'?1:-1)*Number(t.amount);return a},{})).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1]))
+  const nav:[Tab,string,typeof LayoutDashboard][]=[
+    ['overview','Panoramica',LayoutDashboard],['transactions','Movimenti',Receipt],['accounts','Conti',WalletCards],
+    ['recurring','Ricorrenze',Repeat],['goals','Obiettivi',Target],['reports','Report',BarChart3],['categories','Categorie',Tags],['import','Importa database',FileUp]
+  ]
+  if(!isConfigured)return <main className="setup"><div className="setup-card"><div className="logo"><Wallet/></div><p className="eyebrow">FINANZE PERSONALI · CLOUD</p><h1>Configurazione<br/>necessaria.</h1><p>Imposta le variabili VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY nell'ambiente Vercel. Non usare mai la service role key nel frontend.</p></div></main>
+  if(!authReady)return <main className="setup"><div className="setup-card">Caricamento sessione…</div></main>
+  if(!session)return <main className="setup"><form className="setup-card" onSubmit={login}><div className="logo"><Wallet/></div><p className="eyebrow">FINANZE PERSONALI · CLOUD</p><h1>Accedi al<br/>tuo spazio.</h1><p>Inserisci la tua email: riceverai un link sicuro per accedere.</p><label>Email</label><input type="email" required value={email} onChange={e=>setEmail(e.target.value)} placeholder="nome@email.com"/><button className="primary full" disabled={busy}>{busy?'Invio…':'Invia link di accesso'}</button>{sent&&<p className="success">Controlla la tua casella email per il link di accesso.</p>}{error&&<p className="error">{error}</p>}</form></main>
+
+  return <main className="app">
+    <header className="app-header"><div className="brand"><div className="logo small"><Wallet/></div><div><b>Finanze Personali</b><span>Il tuo quadro finanziario</span></div></div><div className="header-actions"><div className="cloud-pill"><span/>Sincronizzato sul cloud</div><button className="icon-btn" onClick={()=>void loadAll()} title="Aggiorna"><RefreshCw size={17}/></button><button className="icon-btn" onClick={()=>void logout()} title="Esci"><LogOut size={17}/></button></div></header>
+    <nav className="main-nav">{nav.map(([id,label,Icon])=><button key={id} className={tab===id?'active':''} onClick={()=>{setTab(id);setError('');setNotice('')}}><Icon size={16}/>{label}</button>)}</nav>
+    {error&&<div className="error-banner" role="alert">{error}</div>}
+    {notice&&<div className="notice-banner"><CheckCircle2 size={16}/>{notice}<button onClick={()=>setNotice('')} aria-label="Chiudi"><X size={15}/></button></div>}
+
+    {tab==='overview'&&<><section className="welcome"><div><p className="eyebrow">PANORAMICA</p><h1>Buonasera.</h1><p className="muted">Ecco la situazione dei tuoi movimenti.</p></div><span className="cloud-status">Dati sincronizzati</span></section>
+      <section className="stats"><article className="stat balance"><div className="stat-head"><span>Saldo complessivo</span><Wallet size={19}/></div><strong>{euro(stats.balance)}</strong><small>Saldi iniziali e movimenti registrati</small></article><article className="stat"><div className="stat-head"><span>Entrate totali</span><ArrowDownLeft className="green"/></div><strong>{euro(stats.income)}</strong><small>Movimenti registrati</small></article><article className="stat"><div className="stat-head"><span>Uscite totali</span><ArrowUpRight className="red"/></div><strong>{euro(stats.expense)}</strong><small>Movimenti registrati</small></article></section>
+      <section className="split-section"><div className="panel"><div className="panel-head"><div><p className="eyebrow">PATRIMONIO</p><h2>Conti</h2></div><button className="text-button" onClick={()=>setTab('accounts')}>Tutti i conti</button></div>{accounts.length===0?<div className="empty small-empty">Nessun conto. Importa il vecchio database o creane uno.</div>:accounts.map(a=><div className="account-row" key={a.id}><div className="account-icon"><WalletCards size={18}/></div><div className="grow"><b>{a.name}</b><small>Saldo iniziale {euro(Number(a.opening_balance))}</small></div><strong>{euro(Number(a.opening_balance)+transactions.reduce((v,t)=>v+(t.account_id===a.id?(t.type==='income'?Number(t.amount):-Number(t.amount)):0)+(t.type==='transfer'&&t.to_account_id===a.id?Number(t.amount):0),0))}</strong></div>)}</div>
+      <div className="panel"><div className="panel-head"><div><p className="eyebrow">IN SCADENZA</p><h2>Ricorrenze</h2></div><button className="text-button" onClick={()=>setTab('recurring')}>Gestisci</button></div>{recurring.filter(r=>r.active).slice(0,5).map(r=><div className="compact-row" key={r.id}><div><b>{r.description}</b><small>{dateLabel(r.next_due)} · {r.category??'Senza categoria'}</small></div><strong className={r.type==='income'?'green':'red'}>{r.type==='income'?'+':'−'}{euro(Number(r.amount))}</strong></div>)}{recurring.filter(r=>r.active).length===0&&<div className="empty small-empty">Nessuna ricorrenza attiva.</div>}<button className="secondary full-width" onClick={()=>void generateDue()} disabled={busy||!recurring.some(r=>r.active&&r.next_due<=today())}>Genera movimenti in scadenza</button></div></section>
+      <section className="panel recent-panel"><div className="panel-head"><div><p className="eyebrow">ULTIMA ATTIVITÀ</p><h2>Movimenti recenti</h2></div><button className="primary" onClick={()=>{newTransaction();setTab('transactions')}}><Plus size={17}/> Nuovo movimento</button></div><TransactionList rows={transactions.slice(0,6)} accounts={accounts} onEdit={editTransaction} onDelete={deleteTransaction}/>{transactions.length===0&&<div className="empty">Nessun movimento presente.</div>}</section>
+    </>}
+
+    {tab==='transactions'&&<section className="page-section"><div className="page-heading"><div><p className="eyebrow">REGISTRO FINANZIARIO</p><h1>Movimenti</h1><p className="muted">Registra entrate, uscite e trasferimenti tra conti.</p></div><div className="heading-actions"><button className="secondary" onClick={txCsv}><Download size={16}/> Esporta CSV</button><button className="primary" onClick={newTransaction}><Plus size={17}/> Nuovo</button></div></div>
+      <div className="filter-bar"><div className="search-field"><Search size={16}/><input placeholder="Cerca descrizione o categoria" value={filters.search} onChange={e=>setFilters({...filters,search:e.target.value})}/></div><select value={filters.type} onChange={e=>setFilters({...filters,type:e.target.value})}><option value="all">Tutti i tipi</option><option value="income">Entrate</option><option value="expense">Uscite</option><option value="transfer">Giroconti</option></select><select value={filters.account} onChange={e=>setFilters({...filters,account:e.target.value})}><option value="all">Tutti i conti</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select><input type="month" value={filters.month==='all'?'':filters.month} onChange={e=>setFilters({...filters,month:e.target.value||'all'})}/><select value={filters.category} onChange={e=>setFilters({...filters,category:e.target.value})}><option value="all">Tutte le categorie</option>{[...new Set(transactions.map(t=>t.category).filter(Boolean) as string[])].sort().map(c=><option key={c}>{c}</option>)}</select></div>
+      <div className="panel list-panel"><div className="panel-head"><h2>{filtered.length} movimenti</h2><span className="muted">Filtri applicati in tempo reale</span></div>
+        {filtered.length===0?<div className="empty">Nessun movimento corrisponde ai filtri selezionati.</div>:<TransactionList rows={filtered} accounts={accounts} onEdit={editTransaction} onDelete={deleteTransaction}/>}
+      </div>
+      {(txForm.description||editingTx||tab==='transactions')&&<div className="panel form-panel"><div className="panel-head"><div><p className="eyebrow">{editingTx?'MODIFICA':'NUOVA REGISTRAZIONE'}</p><h2>{editingTx?'Modifica movimento':'Nuovo movimento'}</h2></div><button className="icon-btn" onClick={()=>{setEditingTx(null);setTxForm(emptyTx())}}><X size={17}/></button></div><form onSubmit={saveTransaction} className="form-grid finance-form">
+        <div className="field span-2"><label>Tipologia</label><div className="type-switch"><button type="button" className={txForm.type==='expense'?'selected':''} onClick={()=>setTxForm({...txForm,type:'expense'})}>Uscita</button><button type="button" className={txForm.type==='income'?'selected':''} onClick={()=>setTxForm({...txForm,type:'income'})}>Entrata</button><button type="button" className={txForm.type==='transfer'?'selected':''} onClick={()=>setTxForm({...txForm,type:'transfer'})}>Giroconto</button></div></div>
+        <div className="field span-2"><label>Descrizione</label><input required value={txForm.description} onChange={e=>setTxForm({...txForm,description:e.target.value})} placeholder="Descrizione del movimento"/></div>
+        <div className="field"><label>Importo (€)</label><input required type="number" min="0.01" step="0.01" value={txForm.amount} onChange={e=>setTxForm({...txForm,amount:e.target.value})}/></div>
+        <div className="field"><label>Data</label><input required type="date" value={txForm.occurred_on} onChange={e=>setTxForm({...txForm,occurred_on:e.target.value})}/></div>
+        <div className="field"><label>Conto {txForm.type==='transfer'?'di origine':''}</label><select value={txForm.account_id} onChange={e=>setTxForm({...txForm,account_id:e.target.value})}><option value="">Nessun conto</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></div>
+        {txForm.type==='transfer'&&<div className="field"><label>Conto di destinazione</label><select value={txForm.to_account_id} onChange={e=>setTxForm({...txForm,to_account_id:e.target.value})}><option value="">Seleziona conto</option>{accounts.filter(a=>a.id!==txForm.account_id).map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></div>}
+        <div className="field"><label>Categoria</label><input list="category-options" value={txForm.category} onChange={e=>setTxForm({...txForm,category:e.target.value})} placeholder="Es. Casa, Trasporti"/><datalist id="category-options">{categories.map(c=><option key={c.id} value={c.name}/>)}</datalist></div>
+        <div className="field span-2"><label>Note</label><textarea rows={2} value={txForm.notes} onChange={e=>setTxForm({...txForm,notes:e.target.value})} placeholder="Note facoltative"/></div>
+        <div className="field span-2 form-actions"><button className="primary" disabled={busy}>{busy?'Salvataggio…':editingTx?'Salva modifiche':'Salva movimento'}</button><button type="button" className="secondary" onClick={()=>{setEditingTx(null);setTxForm(emptyTx())}}>Annulla</button></div>
+      </form></div>}
+    </section>}
+
+    {tab==='accounts'&&<section className="page-section"><div className="page-heading"><div><p className="eyebrow">GESTIONE LIQUIDITÀ</p><h1>Conti e portafogli</h1><p className="muted">Ogni conto mantiene un saldo iniziale e i propri movimenti.</p></div></div><div className="two-column"><div className="panel"><div className="panel-head"><h2>{editingAccount?'Modifica conto':'Nuovo conto'}</h2></div><form onSubmit={saveAccount} className="stack-form"><label>Nome conto</label><input required value={accountForm.name} onChange={e=>setAccountForm({...accountForm,name:e.target.value})} placeholder="Es. Conto corrente"/><label>Saldo iniziale (€)</label><input type="number" step="0.01" value={accountForm.opening_balance} onChange={e=>setAccountForm({...accountForm,opening_balance:e.target.value})}/><label>Note</label><textarea rows={3} value={accountForm.notes} onChange={e=>setAccountForm({...accountForm,notes:e.target.value})}/><div className="form-actions"><button className="primary" disabled={busy}>{editingAccount?'Salva conto':'Crea conto'}</button>{editingAccount&&<button type="button" className="secondary" onClick={()=>{setEditingAccount(null);setAccountForm({name:'',opening_balance:'0',notes:''})}}>Annulla</button>}</div></form></div><div className="account-grid">{accounts.map(a=>{const bal=Number(a.opening_balance)+transactions.reduce((v,t)=>v+(t.account_id===a.id?(t.type==='income'?Number(t.amount):-Number(t.amount)):0)+(t.type==='transfer'&&t.to_account_id===a.id?Number(t.amount):0),0);return <article className="panel account-card" key={a.id}><div className="account-card-top"><div className="account-icon"><WalletCards/></div><div className="row-actions"><button className="icon-btn" onClick={()=>{setEditingAccount(a.id);setAccountForm({name:a.name,opening_balance:String(a.opening_balance),notes:a.notes??''})}}><Pencil size={15}/></button><button className="icon-btn danger-btn" onClick={()=>void deleteAccount(a.id)}><Trash2 size={15}/></button></div></div><h3>{a.name}</h3><strong>{euro(bal)}</strong><small>Saldo iniziale {euro(Number(a.opening_balance))}</small>{a.notes&&<p>{a.notes}</p>}</article>})}{accounts.length===0&&<div className="empty">Non hai ancora creato conti.</div>}</div></div></section>}
+
+    {tab==='recurring'&&<section className="page-section"><div className="page-heading"><div><p className="eyebrow">PIANIFICAZIONE</p><h1>Movimenti ricorrenti</h1><p className="muted">Regole settimanali, mensili e annuali. I movimenti vengono creati soltanto quando generi le scadenze.</p></div><button className="primary" onClick={()=>void generateDue()} disabled={busy}><RefreshCw size={16}/> Genera scadenze</button></div><div className="two-column"><div className="panel"><div className="panel-head"><h2>{editingRec?'Modifica regola':'Nuova regola'}</h2></div><form onSubmit={saveRecurring} className="stack-form"><label>Descrizione</label><input required value={recForm.description} onChange={e=>setRecForm({...recForm,description:e.target.value})}/><div className="form-grid"><div className="field"><label>Importo (€)</label><input type="number" min="0.01" step="0.01" required value={recForm.amount} onChange={e=>setRecForm({...recForm,amount:e.target.value})}/></div><div className="field"><label>Tipo</label><select value={recForm.type} onChange={e=>setRecForm({...recForm,type:e.target.value as TxType})}><option value="expense">Uscita</option><option value="income">Entrata</option><option value="transfer">Giroconto</option></select></div></div><label>Categoria</label><input value={recForm.category} onChange={e=>setRecForm({...recForm,category:e.target.value})}/><label>Conto</label><select value={recForm.account_id} onChange={e=>setRecForm({...recForm,account_id:e.target.value})}><option value="">Nessun conto</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select>{recForm.type==='transfer'&&<><label>Conto destinazione</label><select value={recForm.to_account_id} onChange={e=>setRecForm({...recForm,to_account_id:e.target.value})}><option value="">Seleziona</option>{accounts.filter(a=>a.id!==recForm.account_id).map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></>}<div className="form-grid"><div className="field"><label>Frequenza</label><select value={recForm.frequency} onChange={e=>setRecForm({...recForm,frequency:e.target.value as Recurring['frequency']})}><option value="weekly">Settimanale</option><option value="monthly">Mensile</option><option value="yearly">Annuale</option></select></div><div className="field"><label>Prossima scadenza</label><input type="date" required value={recForm.next_due} onChange={e=>setRecForm({...recForm,next_due:e.target.value})}/></div></div><div className="form-grid"><div className="field"><label>Giorno del mese</label><input type="number" min="1" max="31" value={recForm.day_of_month} onChange={e=>setRecForm({...recForm,day_of_month:Number(e.target.value)})}/></div><div className="field"><label>Fine (facoltativa)</label><input type="date" value={recForm.end_date} onChange={e=>setRecForm({...recForm,end_date:e.target.value})}/></div></div><label className="check-label"><input type="checkbox" checked={recForm.active} onChange={e=>setRecForm({...recForm,active:e.target.checked})}/> Regola attiva</label><div className="form-actions"><button className="primary" disabled={busy}>{editingRec?'Salva regola':'Crea ricorrenza'}</button>{editingRec&&<button type="button" className="secondary" onClick={()=>{setEditingRec(null);setRecForm(emptyRecurring())}}>Annulla</button>}</div></form></div><div className="panel"><div className="panel-head"><h2>Regole configurate ({recurring.length})</h2></div>{recurring.map(r=><div className="management-row" key={r.id}><div className="grow"><b>{r.description}</b><small>{kindLabel(r.type)} · {r.frequency==='weekly'?'Settimanale':r.frequency==='monthly'?'Mensile':'Annuale'} · Prossima: {dateLabel(r.next_due)}</small><small>{r.category??'Senza categoria'} · {accounts.find(a=>a.id===r.account_id)?.name??'Nessun conto'}</small></div><strong className={r.type==='income'?'green':'red'}>{euro(Number(r.amount))}</strong><div className="row-actions"><button className="icon-btn" onClick={()=>editRecurring(r)}><Pencil size={15}/></button><button className="icon-btn danger-btn" onClick={()=>void deleteRecurring(r.id)}><Trash2 size={15}/></button></div></div>)}{recurring.length===0&&<div className="empty">Nessuna ricorrenza configurata.</div>}</div></div></section>}
+
+    {tab==='goals'&&<section className="page-section"><div className="page-heading"><div><p className="eyebrow">RISPARMIO</p><h1>Obiettivi</h1><p className="muted">Monitora i traguardi e l'avanzamento dei risparmi.</p></div></div><div className="two-column"><div className="panel"><div className="panel-head"><h2>{editingGoal?'Modifica obiettivo':'Nuovo obiettivo'}</h2></div><form onSubmit={saveGoal} className="stack-form"><label>Nome</label><input required value={goalForm.name} onChange={e=>setGoalForm({...goalForm,name:e.target.value})} placeholder="Es. Fondo emergenza"/><div className="form-grid"><div className="field"><label>Importo obiettivo (€)</label><input required type="number" min="0.01" step="0.01" value={goalForm.target_amount} onChange={e=>setGoalForm({...goalForm,target_amount:e.target.value})}/></div><div className="field"><label>Già risparmiato (€)</label><input type="number" min="0" step="0.01" value={goalForm.current_amount} onChange={e=>setGoalForm({...goalForm,current_amount:e.target.value})}/></div></div><label>Data obiettivo</label><input type="date" value={goalForm.target_date} onChange={e=>setGoalForm({...goalForm,target_date:e.target.value})}/><label>Note</label><textarea rows={3} value={goalForm.notes} onChange={e=>setGoalForm({...goalForm,notes:e.target.value})}/><div className="form-actions"><button className="primary" disabled={busy}>{editingGoal?'Salva obiettivo':'Crea obiettivo'}</button>{editingGoal&&<button type="button" className="secondary" onClick={()=>{setEditingGoal(null);setGoalForm(emptyGoal())}}>Annulla</button>}</div></form></div><div className="goal-list">{goals.map(g=>{const pct=Math.min(100,Math.max(0,Number(g.current_amount)/Number(g.target_amount)*100));return <article className="panel goal-card" key={g.id}><div className="panel-head"><div><p className="eyebrow">OBIETTIVO</p><h2>{g.name}</h2></div><div className="row-actions"><button className="icon-btn" onClick={()=>editGoal(g)}><Pencil size={15}/></button><button className="icon-btn danger-btn" onClick={()=>void deleteGoal(g.id)}><Trash2 size={15}/></button></div></div><div className="goal-amounts"><strong>{euro(Number(g.current_amount))}</strong><span>di {euro(Number(g.target_amount))}</span></div><div className="progress"><span style={{width:pct+'%'}}/></div><div className="goal-foot"><span>{pct.toFixed(0)}% completato</span><span>{g.target_date?dateLabel(g.target_date):'Senza scadenza'}</span></div>{g.notes&&<p className="muted">{g.notes}</p>}</article>})}{goals.length===0&&<div className="empty">Nessun obiettivo di risparmio. Creane uno per iniziare.</div>}</div></div></section>}
+
+    {tab==='reports'&&<section className="page-section"><div className="page-heading"><div><p className="eyebrow">ANALISI</p><h1>Report</h1><p className="muted">Riepilogo mensile delle entrate, uscite e categorie.</p></div><div className="month-picker"><CalendarDays size={17}/><input type="month" value={reportMonth} onChange={e=>setReportMonth(e.target.value)}/></div></div><section className="stats report-stats"><article className="stat"><div className="stat-head">Entrate del mese</div><strong className="green">{euro(reportIncome)}</strong></article><article className="stat"><div className="stat-head">Uscite del mese</div><strong className="red">{euro(reportExpense)}</strong></article><article className="stat balance"><div className="stat-head">Differenza</div><strong>{euro(reportIncome-reportExpense)}</strong></article></section><div className="panel report-panel"><div className="panel-head"><h2>Saldo per categoria</h2><span className="muted">Entrate positive, uscite negative</span></div>{categoryTotals.length===0?<div className="empty">Nessun dato per questo mese.</div>:categoryTotals.map(([name,total])=><div className="bar-row" key={name}><div className="bar-label"><b>{name}</b><strong className={total>=0?'green':'red'}>{euro(total)}</strong></div><div className="bar-track"><span className={total>=0?'positive':'negative'} style={{width:Math.max(2,Math.abs(total)/Math.max(1,...categoryTotals.map(x=>Math.abs(x[1])))*100)+'%'}}/></div></div>)}</div></section>}
+
+    {tab==='categories'&&<section className="page-section"><div className="page-heading"><div><p className="eyebrow">ORGANIZZAZIONE</p><h1>Categorie</h1><p className="muted">Le categorie sono associate ai movimenti e possono essere personalizzate.</p></div></div><div className="two-column"><div className="panel"><div className="panel-head"><h2>Nuova categoria</h2></div><form className="stack-form" onSubmit={addCategory}><label>Nome</label><input required value={categoryForm.name} onChange={e=>setCategoryForm({...categoryForm,name:e.target.value})} placeholder="Es. Trasporti"/><label>Ambito</label><select value={categoryForm.kind} onChange={e=>setCategoryForm({...categoryForm,kind:e.target.value})}><option value="both">Entrate e uscite</option><option value="income">Entrate</option><option value="expense">Uscite</option><option value="transfer">Giroconti</option></select><button className="primary">Aggiungi categoria</button></form></div><div className="panel"><div className="panel-head"><h2>Categorie disponibili ({categories.length})</h2></div><div className="category-list">{categories.map(c=><div className="management-row" key={c.id}><span className="category-dot" style={{background:c.color}}/><div className="grow"><b>{c.name}</b><small>{c.kind==='both'?'Entrate e uscite':c.kind==='income'?'Entrate':c.kind==='expense'?'Uscite':'Giroconti'}</small></div><button className="icon-btn danger-btn" onClick={()=>void deleteCategory(c.id)}><Trash2 size={15}/></button></div>)}{categories.length===0&&<div className="empty">Le categorie compariranno qui quando ne creerai una o importerai il database.</div>}</div></div></div></section>}
+
+    {tab==='import'&&<section className="page-section"><div className="page-heading"><div><p className="eyebrow">MIGRAZIONE</p><h1>Importa database desktop</h1><p className="muted">Trasferisci conti, movimenti, ricorrenze e obiettivi da Finanze Personali SQLite.</p></div></div><div className="import-layout"><div className="panel import-drop"><div className="import-icon"><FileUp size={26}/></div><h2>Seleziona il database SQLite</h2><p>File supportati: .db, .sqlite, .sqlite3. Il file viene letto localmente nel browser e non viene caricato su GitHub.</p><label className="file-button">Scegli file<input type="file" accept=".db,.sqlite,.sqlite3,application/octet-stream" onChange={inspectFile} hidden/></label>{importBusy&&<p className="muted">Analisi o importazione in corso…</p>}{importFileName&&<p className="file-name">{importFileName}</p>}</div>
+      {importPreview&&<div className="panel import-summary"><div className="panel-head"><div><p className="eyebrow">ANTEPRIMA LOCALE</p><h2>Dati riconosciuti</h2></div><span className="safe-pill"><CheckCircle2 size={14}/> Pronto</span></div><div className="import-counts">{Object.entries(importPreview.counts).map(([k,v])=><div key={k}><strong>{v}</strong><span>{{accounts:'Conti',transactions:'Movimenti',recurring:'Ricorrenze',goals:'Obiettivi'}[k as keyof ImportPreview['counts']]}</span></div>)}</div><div className="summary-detail"><div><span>Conti</span><b>{importPreview.accountNames.join(', ')||'Nessuno'}</b></div><div><span>Categorie</span><b>{importPreview.categories.join(', ')||'Nessuna'}</b></div><div><span>Periodo movimenti</span><b>{importPreview.dateRange.from?dateLabel(importPreview.dateRange.from)+' – '+dateLabel(importPreview.dateRange.to!):'Nessuno'}</b></div><div><span>Entrate riconosciute</span><b>{euro(importPreview.totalIncome)}</b></div><div><span>Uscite riconosciute</span><b>{euro(importPreview.totalExpense)}</b></div><div><span>Giroconti</span><b>{importPreview.transferCount}</b></div></div><p className="fingerprint">SHA-256: {importPreview.fingerprint}</p><button className="primary full-width" onClick={()=>void runImport()} disabled={importBusy}>Importa nel mio account</button></div>}
+      {importResult&&<div className="panel import-summary"><div className="panel-head"><h2><CheckCircle2 className="green"/> Importazione completata</h2></div><div className="import-counts"><div><strong>{importResult.accounts}</strong><span>Conti nuovi</span></div><div><strong>{importResult.transactions}</strong><span>Movimenti nuovi</span></div><div><strong>{importResult.recurring}</strong><span>Ricorrenze nuove</span></div><div><strong>{importResult.goals}</strong><span>Obiettivi nuovi</span></div><div><strong>{importResult.skipped}</strong><span>Già importati / riutilizzati</span></div></div><p className="muted">L'importazione è associata al tuo account. Se ripeti lo stesso caricamento, gli elementi già mappati vengono saltati.</p></div>}
+    </div><div className="notice-card"><b>Come funziona la migrazione</b><p>Il database viene analizzato nel browser tramite SQLite/WASM. Soltanto i record riconosciuti vengono inviati alla funzione SQL autenticata; l'importazione conserva gli ID originali in una mappa, rimonta i collegamenti ai conti e alle ricorrenze e può essere ripetuta senza duplicare i record. Il database originale sul computer non viene modificato.</p></div></section>}
+    <footer>Finanze Personali Cloud · I tuoi dati sono privati e accessibili solo dal tuo account.</footer>
   </main>
+}
+
+function TransactionList({rows,accounts,onEdit,onDelete}:{rows:Tx[];accounts:Account[];onEdit:(t:Tx)=>void;onDelete:(id:string)=>void}) {
+  if(rows.length===0)return <div className="empty">Nessun movimento presente.</div>
+  return <div className="transaction-list">{rows.map(t=><article className="tx" key={t.id}><div className={'tx-icon '+t.type}>{t.type==='income'?<ArrowDownLeft size={18}/>:t.type==='expense'?<ArrowUpRight size={18}/>:<ArrowLeftRight size={18}/>}</div><div className="tx-main"><b>{t.description||kindLabel(t.type)}</b><span>{kindLabel(t.type)} · {dateLabel(t.occurred_on)} · {t.category||'Senza categoria'}{t.account_id?' · '+(accounts.find(a=>a.id===t.account_id)?.name??'Conto'):''}{t.to_account_id?' → '+(accounts.find(a=>a.id===t.to_account_id)?.name??'Conto'):''}</span></div><strong className={t.type==='income'?'green':t.type==='expense'?'red':'neutral'}>{t.type==='income'?'+':t.type==='expense'?'−':''}{euro(Number(t.amount))}</strong><div className="row-actions"><button className="icon-btn" onClick={()=>onEdit(t)} title="Modifica"><Pencil size={14}/></button><button className="icon-btn danger-btn" onClick={()=>onDelete(t.id)} title="Elimina"><Trash2 size={14}/></button></div></article>)}</div>
 }
