@@ -200,7 +200,7 @@ export default function App() {
     try{
       for(const rule of recurring.filter(r=>r.active&&r.next_due<=today())){
         let due=rule.next_due, count=0
-        while(due<=today()&&count<36){
+        while(due<=today()&&count<36&&(!rule.end_date||due<=rule.end_date)){
           const existing=await supabase.from('transactions').select('id').eq('recurring_rule_id',rule.id).eq('occurred_on',due).maybeSingle()
           if(existing.error)throw existing.error
           if(!existing.data){
@@ -210,7 +210,7 @@ export default function App() {
           }
           due=addInterval(due,rule.frequency,rule.day_of_month||1);count++
         }
-        const upd=await supabase.from('recurring_rules').update({next_due:due,last_generated_on:today()}).eq('id',rule.id)
+        const upd=await supabase.from('recurring_rules').update({next_due:due,last_generated_on:today(),active:!rule.end_date||due<=rule.end_date}).eq('id',rule.id)
         if(upd.error)throw upd.error
       }
       setNotice(generated?(`Generati ${generated} movimenti ricorrenti.`):'Non ci sono movimenti ricorrenti da generare oggi.')
