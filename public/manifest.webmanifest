@@ -1,0 +1,10 @@
+{
+  "name": "Finanze Personali",
+  "short_name": "Finanze",
+  "description": "Il tuo bilancio personale, su tutti i dispositivi",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#101827",
+  "theme_color": "#101827",
+  "icons": []
+}
