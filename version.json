@@ -4,9 +4,6 @@
   "repository": "Doms29/FinanzePersonali",
   "branch": "main",
   "files": {
-    "finanze_personali.py": {
-      "sha256": "6f2e39dcc520c34e0dc572846e763b8e2ad79b6ac122bd2a029723e778cfd28f"
-    },
     "updater_mac.py": {
       "sha256": "d412e684923b2dcecce8576bf328422473dd69ee7b9a157d98e0835e58207b72"
     }
