@@ -1,0 +1,25 @@
+FINANZE PERSONALI 3.2.0
+
+INSTALLAZIONE / AGGIORNAMENTO INIZIALE
+1. Chiudi tutte le finestre di Finanze Personali.
+2. Estrai la cartella in una posizione stabile, ad esempio Documenti\FinanzePersonali.
+3. Copia il tuo file esistente finanze_personali.db nella cartella estratta.
+   Non sovrascriverlo con un file vuoto.
+4. Fai doppio clic su Avvia_Finanze.vbs (avvio normale senza finestra CMD).
+   In alternativa Avvia_Finanze.bat richiama il VBS.
+5. Dal prossimo avvio il programma controlla GitHub, scarica i file aggiornati,
+   verifica SHA256, conserva un backup dei file sostituiti e preserva il database.
+
+AGGIORNAMENTI
+- Manifest: version.json sul branch main del repository Doms29/FinanzePersonali.
+- Gli aggiornamenti scaricano solo i file dichiarati nel manifest.
+- Il database finanze_personali.db non viene mai scaricato o sostituito.
+- Se il controllo online fallisce, viene avviata la copia locale.
+- I file precedenti vengono copiati in backup_update_<data> prima della sostituzione.
+- I log si trovano in updater.log; gli errori dell'app in finanze_personali_error.log.
+
+REQUISITI
+Windows 10/11, Python 3 con tkinter e pythonw.exe. Nessuna libreria esterna necessaria.
+
+PRIVACY
+Il database locale e i log finanziari non sono parte del repository GitHub.
