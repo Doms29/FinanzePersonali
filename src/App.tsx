@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import type { FormEvent } from 'react'
 import { ArrowDownLeft, ArrowUpRight, Wallet, Plus, LogOut, RefreshCw, Smartphone, X } from 'lucide-react'
 import { isConfigured, supabase } from './lib/supabase'
 
@@ -31,12 +32,12 @@ export default function App() {
   }
   useEffect(() => { void load() }, [session])
   const totals = useMemo(() => rows.reduce((a, r) => { a[r.type] += Number(r.amount); return a }, { income: 0, expense: 0 }), [rows])
-  async function login(e: React.FormEvent) {
+  async function login(e: FormEvent) {
     e.preventDefault(); if (!supabase) return
     const { error } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: window.location.origin } })
     if (error) setError(error.message); else setSent(true)
   }
-  async function add(e: React.FormEvent) {
+  async function add(e: FormEvent) {
     e.preventDefault(); if (!supabase || !description.trim() || Number(amount) <= 0) return
     const { error } = await supabase.from('transactions').insert({ description: description.trim(), amount: Number(amount), type, occurred_on: date })
     if (error) setError(error.message); else { setDescription(''); setAmount(''); setShowForm(false); await load() }
