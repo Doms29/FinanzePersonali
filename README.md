@@ -2,13 +2,18 @@
 
 Applicazione desktop Windows per la gestione delle finanze personali.
 
-## Aggiornamenti
+## Aggiornamenti automatici
 
-Il launcher `Avvia_Finanze.vbs` esegue `updater.ps1` senza mostrare finestre CMD.
-Il launcher controlla `version.json` sul branch `main`, scarica l'archivio della release
-configurata e sostituisce i file dell'applicazione preservando il database locale
-`finanze_personali.db`.
+- Il launcher `Avvia_Finanze.vbs` esegue il controllo aggiornamenti in background.
+- Il launcher legge `version.json` dal branch `main`.
+- Scarica soltanto i file dichiarati nel manifest e verifica SHA-256 prima di applicarli.
+- Prima della sostituzione crea una cartella `backup_update_*`.
+- Il database locale `finanze_personali.db` non viene mai scaricato, sovrascritto o pubblicato.
 
-## Dati personali
+## Installazione
 
-Il database SQLite resta sul PC e non deve essere mai pubblicato nel repository.
+Estrai il pacchetto di avvio, conserva il tuo database nella cartella dell'app e avvia `Avvia_Finanze.vbs`. Consulta `LEGGIMI.txt` per i dettagli.
+
+## Privacy
+
+I dati finanziari rimangono nel database SQLite locale sul PC. Non caricare mai database, backup o log nel repository.
