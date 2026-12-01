@@ -38,8 +38,8 @@ export default function App() {
     if (error) setError(error.message); else setSent(true)
   }
   async function add(e: FormEvent) {
-    e.preventDefault(); if (!supabase || !description.trim() || Number(amount) <= 0) return
-    const { error } = await supabase.from('transactions').insert({ description: description.trim(), amount: Number(amount), type, occurred_on: date })
+    e.preventDefault(); if (!supabase || !session?.user?.id || !description.trim() || Number(amount) <= 0) return
+    const { error } = await supabase.from('transactions').insert({ user_id: session.user.id, description: description.trim(), amount: Number(amount), type, occurred_on: date })
     if (error) setError(error.message); else { setDescription(''); setAmount(''); setShowForm(false); await load() }
   }
   async function remove(id: string) {
