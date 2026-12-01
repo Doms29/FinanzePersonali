@@ -6,6 +6,8 @@ alter table public.accounts
   add column if not exists legacy_source_id bigint;
 create unique index if not exists accounts_user_legacy_source_uidx
   on public.accounts(user_id, legacy_source_id) where legacy_source_id is not null;
+create unique index if not exists accounts_user_name_lower_uidx
+  on public.accounts(user_id,lower(name));
 
 alter table public.transactions
   add column if not exists to_account_id uuid references public.accounts(id) on delete set null,
@@ -111,6 +113,7 @@ create policy legacy_imports_insert_own on public.legacy_imports for insert to a
 create policy legacy_imports_update_own on public.legacy_imports for update to authenticated using ((select auth.uid())=user_id) with check ((select auth.uid())=user_id);
 
 revoke all on table public.profiles,public.accounts,public.transactions,public.recurring_rules,public.savings_goals,public.categories,public.legacy_imports from anon;
+grant usage on schema public to authenticated;
 grant select,insert,update on public.profiles to authenticated;
 grant select,insert,update,delete on public.accounts,public.transactions,public.recurring_rules,public.savings_goals,public.categories to authenticated;
 grant select,insert,update on public.legacy_imports to authenticated;
