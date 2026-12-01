@@ -22,6 +22,8 @@ create unique index if not exists transactions_user_legacy_source_uidx
   on public.transactions(user_id, legacy_source_id) where legacy_source_id is not null;
 create index if not exists transactions_user_account_date_idx
   on public.transactions(user_id,account_id,occurred_on desc);
+create unique index if not exists transactions_recurring_once_uidx
+  on public.transactions(recurring_rule_id,occurred_on) where recurring_rule_id is not null;
 
 alter table public.recurring_rules
   add column if not exists to_account_id uuid references public.accounts(id) on delete set null,
