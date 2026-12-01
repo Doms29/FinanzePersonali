@@ -216,6 +216,11 @@ begin
     insert into public.legacy_import_map(user_id, source_table, source_id, target_id)
     values(v_user,'recurring',v_source_id,v_target);
     v_added_recurring := v_added_recurring + 1;
+    if nullif(v_item->>'category','') is not null then
+      insert into public.categories(user_id,name,kind)
+      values(v_user,trim(v_item->>'category'),case when v_kind='transfer' then 'transfer' else v_kind end)
+      on conflict(user_id,name,kind) do nothing;
+    end if;
   end loop;
 
   -- 3) Obiettivi.
