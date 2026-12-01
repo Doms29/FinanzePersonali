@@ -252,8 +252,8 @@ begin
     end if;
 
     v_kind := case lower(coalesce(v_item->>'kind',''))
-      when 'entrata' then 'income' when 'income' then 'income'
-      when 'uscita' then 'expense' when 'expense' then 'expense'
+      when 'entrata' then 'income' when 'income' then 'income' when 'incasso' then 'income'
+      when 'uscita' then 'expense' when 'expense' then 'expense' when 'spesa' then 'expense' when 'pagamento' then 'expense'
       when 'giroconto' then 'transfer' when 'trasferimento' then 'transfer' when 'transfer' then 'transfer'
       else null end;
     if v_kind is null then raise exception 'Tipo movimento non riconosciuto: %', coalesce(v_item->>'kind','(vuoto)'); end if;
