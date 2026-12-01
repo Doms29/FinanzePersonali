@@ -176,7 +176,12 @@ export default function App() {
     setBusy(false)
   }
   async function deleteAccount(id:string){
-    if(!supabase||!window.confirm('Eliminare il conto? I movimenti collegati resteranno nello storico senza conto associato.'))return
+    if(!supabase)return
+    if(accounts.length<=1){setError('Deve rimanere almeno un conto.');return}
+    const usedByTransactions=transactions.some(t=>t.account_id===id||t.to_account_id===id)
+    const usedByRecurring=recurring.some(r=>r.account_id===id||r.to_account_id===id)
+    if(usedByTransactions||usedByRecurring){setError('Non puoi eliminare un conto collegato a movimenti o ricorrenze. Modifica prima i collegamenti.');return}
+    if(!window.confirm('Eliminare il conto selezionato?'))return
     const {error}=await supabase.from('accounts').delete().eq('id',id)
     if(error)setError(error.message);else{setNotice('Conto eliminato.');await loadAll()}
   }
@@ -238,6 +243,16 @@ export default function App() {
     setBusy(false)
   }
   function editGoal(g:Goal){setEditingGoal(g.id);setGoalForm({name:g.name,target_amount:String(g.target_amount),current_amount:String(g.current_amount),target_date:g.target_date??'',notes:g.notes??''})}
+  async function addGoalSaving(goal:Goal){
+    if(!supabase)return
+    const raw=window.prompt(`Quanto vuoi aggiungere a “${goal.name}”?`)
+    if(raw===null)return
+    const normalized=raw.trim().includes(',')?raw.trim().replace(/\./g,'').replace(',','.'):raw.trim()
+    const amount=Number(normalized)
+    if(!Number.isFinite(amount)||amount<=0){setError('Inserisci una quota maggiore di zero.');return}
+    const {error}=await supabase.from('savings_goals').update({current_amount:Number(goal.current_amount)+amount}).eq('id',goal.id)
+    if(error)setError(error.message);else{setNotice(`Aggiunti ${euro(amount)} a “${goal.name}”.`);await loadAll()}
+  }
   async function deleteGoal(id:string){
     if(!supabase||!window.confirm('Eliminare questo obiettivo?'))return
     const {error}=await supabase.from('savings_goals').delete().eq('id',id)
