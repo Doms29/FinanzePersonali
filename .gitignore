@@ -1,0 +1,12 @@
+finanze_personali.db
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+__pycache__/
+*.pyc
+*.log
+backup_update_*/
+dist/
+build/
+*.spec
