@@ -79,23 +79,33 @@ export default function App() {
   async function loadAll() {
     if(!supabase||!session)return
     setLoading(true);setError('')
-    const results=await Promise.all([
-      supabase.from('accounts').select('*').order('created_at',{ascending:true}),
-      supabase.from('transactions').select('*').order('occurred_on',{ascending:false}).limit(3000),
-      supabase.from('recurring_rules').select('*').order('next_due',{ascending:true}),
-      supabase.from('savings_goals').select('*').order('created_at',{ascending:false}),
-      supabase.from('categories').select('*').order('name',{ascending:true})
-    ])
-    const failed=results.find(r=>r.error)
-    if(failed?.error) setError(failed.error.message)
-    else {
+    try{
+      const results=await Promise.all([
+        supabase.from('accounts').select('*').order('created_at',{ascending:true}),
+        supabase.from('recurring_rules').select('*').order('next_due',{ascending:true}),
+        supabase.from('savings_goals').select('*').order('created_at',{ascending:false}),
+        supabase.from('categories').select('*').order('name',{ascending:true})
+      ])
+      const failed=results.find(r=>r.error)
+      if(failed?.error)throw failed.error
+      const allTransactions:Tx[]=[]
+      const pageSize=1000
+      for(let offset=0;;offset+=pageSize){
+        const page=await supabase.from('transactions').select('*')
+          .order('occurred_on',{ascending:false}).order('id',{ascending:false})
+          .range(offset,offset+pageSize-1)
+        if(page.error)throw page.error
+        const batch=(page.data??[]) as Tx[]
+        allTransactions.push(...batch)
+        if(batch.length<pageSize)break
+      }
       setAccounts((results[0].data??[]) as Account[])
-      setTransactions((results[1].data??[]) as Tx[])
-      setRecurring((results[2].data??[]) as Recurring[])
-      setGoals((results[3].data??[]) as Goal[])
-      setCategories((results[4].data??[]) as Category[])
-    }
-    setLoading(false)
+      setRecurring((results[1].data??[]) as Recurring[])
+      setGoals((results[2].data??[]) as Goal[])
+      setCategories((results[3].data??[]) as Category[])
+      setTransactions(allTransactions)
+    }catch(e){setError(errorText(e))}
+    finally{setLoading(false)}
   }
   useEffect(()=>{if(session)void loadAll()},[session])
 
