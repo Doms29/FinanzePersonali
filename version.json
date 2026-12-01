@@ -1,0 +1,20 @@
+{
+  "version": "3.2.0",
+  "app": "Finanze Personali",
+  "repository": "Doms29/FinanzePersonali",
+  "branch": "main",
+  "files": {
+    "finanze_personali.py": {
+      "sha256": "6f2e39dcc520c34e0dc572846e763b8e2ad79b6ac122bd2a029723e778cfd28f"
+    },
+    "Avvia_Finanze.bat": {
+      "sha256": "906891023e58165a4311647316962c2bdae710c3426805e67fa2b760e020d6f1"
+    },
+    "Avvia_Finanze.vbs": {
+      "sha256": "7103ee421ae6bb1d24fc5bda805b26c94960f48e809860e4019f0054124fd4f2"
+    },
+    "LEGGIMI.txt": {
+      "sha256": "9928f6a3c0004a86f5ebf3b25c882407db0e6ae66daa7cdfb632ca82e95c07e4"
+    }
+  }
+}
