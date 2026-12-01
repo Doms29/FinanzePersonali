@@ -3,7 +3,7 @@ import type { FormEvent, ChangeEvent } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import {
   ArrowDownLeft, ArrowLeftRight, ArrowUpRight, BarChart3, CalendarDays, CheckCircle2,
-  ChevronDown, Download, FileUp, LayoutDashboard, LogOut, Pencil, Plus, Receipt,
+  Download, FileUp, LayoutDashboard, LogOut, Pencil, Plus, Receipt,
   RefreshCw, Repeat, Search, Tags, Target, Trash2, Wallet, WalletCards, X
 } from 'lucide-react'
 import { isConfigured, supabase } from './lib/supabase'
@@ -50,6 +50,7 @@ export default function App() {
   const [notice,setNotice]=useState('')
   const [txForm,setTxForm]=useState(emptyTx())
   const [editingTx,setEditingTx]=useState<string|null>(null)
+  const [showTxForm,setShowTxForm]=useState(false)
   const [accountForm,setAccountForm]=useState({name:'',opening_balance:'0',notes:''})
   const [editingAccount,setEditingAccount]=useState<string|null>(null)
   const [recForm,setRecForm]=useState(emptyRecurring())
@@ -125,8 +126,8 @@ export default function App() {
       if(error&&error.code!=='23505')throw error
     }
   }
-  function newTransaction(){setEditingTx(null);setTxForm({...emptyTx(),account_id:accounts[0]?.id??''});setError('');setNotice('')}
-  function editTransaction(t:Tx){setEditingTx(t.id);setTxForm({description:t.description,amount:String(t.amount),type:t.type,occurred_on:t.occurred_on,category:t.category??'',account_id:t.account_id??'',to_account_id:t.to_account_id??'',notes:t.notes??''});setError('');setNotice('');setTab('transactions')}
+  function newTransaction(){setEditingTx(null);setShowTxForm(true);setTxForm({...emptyTx(),account_id:accounts[0]?.id??''});setError('');setNotice('')}
+  function editTransaction(t:Tx){setShowTxForm(true);setEditingTx(t.id);setTxForm({description:t.description,amount:String(t.amount),type:t.type,occurred_on:t.occurred_on,category:t.category??'',account_id:t.account_id??'',to_account_id:t.to_account_id??'',notes:t.notes??''});setError('');setNotice('');setTab('transactions')}
   async function saveTransaction(e:FormEvent) {
     e.preventDefault();if(!supabase||!session)return
     if(Number(txForm.amount)<=0){setError('Inserisci un importo maggiore di zero.');return}
@@ -140,7 +141,7 @@ export default function App() {
         : await supabase.from('transactions').insert({...payload,user_id:session.user.id})
       if(result.error)throw result.error
       setNotice(editingTx?'Movimento aggiornato.':'Movimento salvato correttamente.')
-      setTxForm(emptyTx());setEditingTx(null);await loadAll()
+      setTxForm(emptyTx());setEditingTx(null);setShowTxForm(false);await loadAll()
     }catch(e){setError(errorText(e))}
     setBusy(false)
   }
@@ -298,7 +299,7 @@ export default function App() {
       <div className="panel list-panel"><div className="panel-head"><h2>{filtered.length} movimenti</h2><span className="muted">Filtri applicati in tempo reale</span></div>
         {filtered.length===0?<div className="empty">Nessun movimento corrisponde ai filtri selezionati.</div>:<TransactionList rows={filtered} accounts={accounts} onEdit={editTransaction} onDelete={deleteTransaction}/>}
       </div>
-      {(txForm.description||editingTx||tab==='transactions')&&<div className="panel form-panel"><div className="panel-head"><div><p className="eyebrow">{editingTx?'MODIFICA':'NUOVA REGISTRAZIONE'}</p><h2>{editingTx?'Modifica movimento':'Nuovo movimento'}</h2></div><button className="icon-btn" onClick={()=>{setEditingTx(null);setTxForm(emptyTx())}}><X size={17}/></button></div><form onSubmit={saveTransaction} className="form-grid finance-form">
+      {showTxForm&&<div className="panel form-panel"><div className="panel-head"><div><p className="eyebrow">{editingTx?'MODIFICA':'NUOVA REGISTRAZIONE'}</p><h2>{editingTx?'Modifica movimento':'Nuovo movimento'}</h2></div><button className="icon-btn" onClick={()=>{setEditingTx(null);setShowTxForm(false);setTxForm(emptyTx())}}><X size={17}/></button></div><form onSubmit={saveTransaction} className="form-grid finance-form">
         <div className="field span-2"><label>Tipologia</label><div className="type-switch"><button type="button" className={txForm.type==='expense'?'selected':''} onClick={()=>setTxForm({...txForm,type:'expense'})}>Uscita</button><button type="button" className={txForm.type==='income'?'selected':''} onClick={()=>setTxForm({...txForm,type:'income'})}>Entrata</button><button type="button" className={txForm.type==='transfer'?'selected':''} onClick={()=>setTxForm({...txForm,type:'transfer'})}>Giroconto</button></div></div>
         <div className="field span-2"><label>Descrizione</label><input required value={txForm.description} onChange={e=>setTxForm({...txForm,description:e.target.value})} placeholder="Descrizione del movimento"/></div>
         <div className="field"><label>Importo (€)</label><input required type="number" min="0.01" step="0.01" value={txForm.amount} onChange={e=>setTxForm({...txForm,amount:e.target.value})}/></div>
@@ -307,7 +308,7 @@ export default function App() {
         {txForm.type==='transfer'&&<div className="field"><label>Conto di destinazione</label><select value={txForm.to_account_id} onChange={e=>setTxForm({...txForm,to_account_id:e.target.value})}><option value="">Seleziona conto</option>{accounts.filter(a=>a.id!==txForm.account_id).map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></div>}
         <div className="field"><label>Categoria</label><input list="category-options" value={txForm.category} onChange={e=>setTxForm({...txForm,category:e.target.value})} placeholder="Es. Casa, Trasporti"/><datalist id="category-options">{categories.map(c=><option key={c.id} value={c.name}/>)}</datalist></div>
         <div className="field span-2"><label>Note</label><textarea rows={2} value={txForm.notes} onChange={e=>setTxForm({...txForm,notes:e.target.value})} placeholder="Note facoltative"/></div>
-        <div className="field span-2 form-actions"><button className="primary" disabled={busy}>{busy?'Salvataggio…':editingTx?'Salva modifiche':'Salva movimento'}</button><button type="button" className="secondary" onClick={()=>{setEditingTx(null);setTxForm(emptyTx())}}>Annulla</button></div>
+        <div className="field span-2 form-actions"><button className="primary" disabled={busy}>{busy?'Salvataggio…':editingTx?'Salva modifiche':'Salva movimento'}</button><button type="button" className="secondary" onClick={()=>{setEditingTx(null);setShowTxForm(false);setTxForm(emptyTx())}}>Annulla</button></div>
       </form></div>}
     </section>}
 
