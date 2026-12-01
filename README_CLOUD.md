@@ -19,18 +19,18 @@ PWA React/TypeScript per Windows, macOS, iOS e Android. Il progetto cloud vive s
 - `0002_full_finance_and_sqlite_import.sql`: estensione additiva con giroconti, note, date di ricorrenza, ID legacy, categorie, registro importazioni, indici, grants e policy RLS.
 - `0003_secure_sqlite_importer.sql`: RPC `import_legacy_sqlite(jsonb)`, eseguibile solo da utenti autenticati, con importazione atomica e idempotente.
 
-Le migrazioni sono già state applicate al progetto Supabase collegato. I file nel repository documentano lo schema riproducibile per ambienti futuri. Non rieseguire manualmente una migrazione su un progetto già aggiornato senza verificare prima lo stato delle tabelle.
+Stato del progetto configurato: `0001_initial_schema.sql` è già stata eseguita nel progetto Supabase. Le migrazioni `0002` e `0003` sono state aggiunte al repository ma **devono ancora essere eseguite** nel SQL Editor del progetto, in quest'ordine. Non considerare attiva l'importazione SQLite finché entrambe non restituiscono esito positivo.
 
 ## Funzioni applicative
 - Accesso tramite Supabase Magic Link.
-- Dashboard con saldo complessivo, entrate, uscite e movimenti recenti.
+- Dashboard mensile: saldo disponibile calcolato fino a oggi, entrate e uscite del mese selezionato, conti, ricorrenze e uscite per categoria.
 - Movimenti: entrata, uscita e giroconto; ricerca, filtri per tipo/conto/mese/categoria, modifica, eliminazione ed esportazione CSV.
 - Conti multipli con saldo iniziale, note e calcolo saldo da movimenti.
-- Ricorrenze settimanali, mensili e annuali con generazione manuale delle scadenze e rispetto della data finale.
-- Obiettivi di risparmio con importo, avanzamento, note e scadenza.
+- Ricorrenze settimanali, mensili e annuali, generazione automatica delle scadenze all'accesso e generazione manuale, rispetto della data finale e prevenzione dei duplicati.
+- Obiettivi di risparmio con importo, avanzamento, aggiunta quote, note e scadenza.
 - Categorie personalizzabili.
-- Report mensile per entrate, uscite e saldo per categoria.
-- Importazione SQLite locale, anteprima, controlli, rimappatura dei collegamenti, SHA-256 e protezione dai duplicati.
+- Report mensile per entrate, uscite e saldo per categoria; calendario delle scadenze e movimenti mensili.
+- Importazione SQLite locale, anteprima, controlli di integrità, rimappatura dei collegamenti, SHA-256 e protezione dai duplicati; backup completo JSON scaricabile e CSV movimenti.
 
 ## Importazione del vecchio database
 Apri **Importa database**, seleziona `finanze_personali.db` e controlla l'anteprima. Il browser legge il file tramite SQLite/WASM: il file non viene caricato come allegato, salvato su GitHub o conservato su un server. Solo i record estratti vengono inviati alla funzione SQL autenticata.
@@ -38,7 +38,7 @@ Apri **Importa database**, seleziona `finanze_personali.db` e controlla l'antepr
 Tabelle SQLite riconosciute: `accounts`, `transactions`, `recurring`, `goals`.
 - Conti, saldi iniziali e note vengono preservati.
 - Movimenti: tipo, importo, descrizione, categoria, data, conto di origine/destinazione, collegamento alla ricorrenza e data di creazione.
-- Ricorrenze desktop: giorno del mese, mese iniziale, mese finale, stato attivo e ultimo mese generato. Sono importate come regole mensili e non generano movimenti automaticamente.
+- Ricorrenze desktop: giorno del mese, mese iniziale, mese finale, stato attivo e ultimo mese generato. Sono importate come regole mensili; alla prima apertura cloud viene generata soltanto la rata del mese corrente se prevista, senza generare arretrati dei mesi passati.
 - Obiettivi: importo target, risparmio corrente, scadenza e note.
 - Gli ID originali sono conservati nelle colonne `legacy_source_id` per evitare duplicazioni e mantenere i collegamenti.
 - L'hash SHA-256 del file impedisce di importare accidentalmente due volte lo stesso database.
@@ -55,4 +55,4 @@ Il database fornito in questa conversazione è stato analizzato in sola lettura:
 - La cartella desktop e i suoi updater non vengono modificati.
 
 ## Limiti da collaudare
-L'importatore è stato implementato per lo schema SQLite desktop 3.x esaminato. Prima di considerare conclusa la migrazione dei dati, eseguire il test dall'interfaccia, controllare il riepilogo e verificare i saldi dei due conti e le date delle quattro ricorrenze.
+L'importatore è stato implementato per lo schema SQLite desktop 3.x esaminato. Dopo aver applicato le migrazioni 0002 e 0003, eseguire il test dall'interfaccia, controllare il riepilogo e verificare i saldi dei conti e le date delle ricorrenze. L'app cloud ha superato la build TypeScript/Vite in GitHub Actions e il deploy su Vercel è automatico dal branch `cloud-migration`.
