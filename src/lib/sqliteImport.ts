@@ -66,16 +66,23 @@ export async function inspectSQLiteFile(file: File): Promise<ImportPreview> {
     requiredColumns(db,'transactions',['id','tx_date','kind','amount','category','account_id','to_account_id','recurring_id'])
     requiredColumns(db,'recurring',['id','active','kind','amount','category','account_id','day','start_month','end_month','last_generated'])
     requiredColumns(db,'goals',['id','name','target','saved','deadline','notes'])
+    const fkViolations=db.exec('PRAGMA foreign_key_check')
+    if(fkViolations.length && fkViolations[0].values.length) {
+      const first=fkViolations[0].values[0]
+      throw new Error(`Il database contiene un collegamento non valido nella tabella ${String(first[0])}, riga ${String(first[1])}. Correggi il database desktop prima dell'importazione.`)
+    }
 
     const accountRows = rows(db,'accounts')
     const transactionRows = rows(db,'transactions')
     const recurringRows = rows(db,'recurring')
     const goalRows = rows(db,'goals')
     const accountIds = new Set(accountRows.map(r => String(r.id)))
+    const recurringIds = new Set(recurringRows.map(r => String(r.id)))
     for (const r of transactionRows) {
       const kind = kindOf(r.kind)
       if (r.account_id != null && !accountIds.has(String(r.account_id))) throw new Error(`Il movimento ${r.id} fa riferimento a un conto inesistente (${r.account_id}).`)
       if (r.to_account_id != null && !accountIds.has(String(r.to_account_id))) throw new Error(`Il trasferimento ${r.id} fa riferimento a un conto di destinazione inesistente.`)
+      if (r.recurring_id != null && !recurringIds.has(String(r.recurring_id))) throw new Error(`Il movimento ${r.id} fa riferimento a una regola ricorrente inesistente (${r.recurring_id}).`)
       if (kind === 'transfer' && (r.account_id == null || r.to_account_id == null || String(r.account_id) === String(r.to_account_id))) {
         throw new Error(`Il giroconto ${r.id} non ha due conti distinti: correggi il database desktop prima dell'importazione.`)
       }
@@ -84,6 +91,8 @@ export async function inspectSQLiteFile(file: File): Promise<ImportPreview> {
       if (r.account_id != null && !accountIds.has(String(r.account_id))) throw new Error(`La ricorrenza ${r.id} fa riferimento a un conto inesistente.`)
       if (!validMonth(asText(r.start_month))) throw new Error(`La ricorrenza ${r.id} contiene un mese iniziale non valido.`)
       if (kindOf(r.kind) === 'transfer') throw new Error(`La ricorrenza ${r.id} è un giroconto, ma il database desktop non contiene un conto di destinazione per le regole ricorrenti. Modificala nel desktop oppure escludila prima dell'importazione.`)
+      if (asText(r.end_month) && !validMonth(asText(r.end_month))) throw new Error(`La ricorrenza ${r.id} contiene un mese finale non valido.`)
+      if (asText(r.last_generated) && !validMonth(asText(r.last_generated))) throw new Error(`La ricorrenza ${r.id} contiene un ultimo mese generato non valido.`)
     }
     const txs = transactionRows.map(r => ({...r, _kind:kindOf(r.kind)}))
     const dates = transactionRows.map(r=>asText(r.tx_date)).filter(x=>/^\d{4}-\d{2}-\d{2}$/.test(x)).sort()
