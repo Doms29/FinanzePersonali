@@ -74,15 +74,23 @@ begin
     v_end := case when coalesce(v_item->>'end_month','')='' then null else ((v_item->>'end_month')||'-01')::date end;
     v_last := case when coalesce(v_item->>'last_generated','')='' then null else ((v_item->>'last_generated')||'-01')::date end;
     v_day := greatest(1,least(31,coalesce((v_item->>'day')::integer,1)));
-    v_next := (date_trunc('month',coalesce(v_last,v_start))+interval '1 month')::date;
-    if v_last is null then v_next:=v_start; end if;
+    if v_end is not null and v_end < v_start then raise exception 'La ricorrenza % ha un intervallo mensile non valido.',v_id; end if;
+    -- Il desktop genera soltanto la rata del mese corrente all'avvio: non arretriamo
+    -- generando retroattivamente tutte le mensilità non eseguite mentre era chiuso.
+    if v_last = date_trunc('month',current_date)::date then
+      v_next := (date_trunc('month',current_date)+interval '1 month')::date;
+    elsif v_start > date_trunc('month',current_date)::date then
+      v_next := v_start;
+    else
+      v_next := date_trunc('month',current_date)::date;
+    end if;
     v_next := v_next+(least(v_day,extract(day from (date_trunc('month',v_next)+interval '1 month - 1 day'))::int)-1);
 
     insert into public.recurring_rules(user_id,account_id,to_account_id,description,amount,type,category,frequency,next_due,
       active,day_of_month,start_month,end_month,last_generated_month,start_date,end_date,last_generated_on,notes,legacy_source_id)
     values(v_user,case when coalesce(v_item->>'account_id','')='' then null else (v_account_map->>(v_item->>'account_id'))::uuid end,
       null,coalesce(v_item->>'description',''),(v_item->>'amount')::numeric,v_type,nullif(v_item->>'category',''),
-      'monthly',v_next,coalesce((v_item->>'active')::boolean,true),v_day,v_start,v_end,v_last,v_start,case when v_end is null then null else (v_end + interval '1 month - 1 day')::date end,v_last,'',v_id)
+      'monthly',v_next,coalesce((v_item->>'active')::boolean,true) and (v_end is null or date_trunc('month',v_next)::date<=v_end),v_day,v_start,v_end,v_last,v_start,case when v_end is null then null else (v_end + interval '1 month - 1 day')::date end,v_last,'',v_id)
     on conflict (user_id,legacy_source_id) where legacy_source_id is not null
     do update set account_id=excluded.account_id,description=excluded.description,amount=excluded.amount,type=excluded.type,
       category=excluded.category,next_due=excluded.next_due,active=excluded.active,day_of_month=excluded.day_of_month,
