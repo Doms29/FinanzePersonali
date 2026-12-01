@@ -208,7 +208,7 @@ export default function App() {
       const payload={description:recForm.description.trim(),amount:Number(recForm.amount),type:recForm.type,category:recForm.category.trim()||null,account_id:recForm.account_id||null,to_account_id:recForm.type==='transfer'?recForm.to_account_id||null:null,frequency:recForm.frequency,next_due:recForm.next_due,active:recForm.active,day_of_month:Number(recForm.day_of_month),start_date:recForm.start_date||null,end_date:recForm.end_date||null,notes:recForm.notes.trim()}
       const result=editingRec?await supabase.from('recurring_rules').update(payload).eq('id',editingRec):await supabase.from('recurring_rules').insert({...payload,user_id:session.user.id})
       if(result.error)throw result.error
-      if(editingRec){
+      if(editingRec&&recForm.frequency==='monthly'){
         const [year,month]=monthNow().split('-').map(Number)
         const lastDay=new Date(year,month,0).getDate()
         const txDate=`${monthNow()}-${String(Math.min(Number(recForm.day_of_month)||1,lastDay)).padStart(2,'0')}`
