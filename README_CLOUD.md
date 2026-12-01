@@ -14,40 +14,45 @@ PWA React/TypeScript per Windows, macOS, iOS e Android. Il progetto cloud vive s
 3. Imposta `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` (publishable/anon key, mai la service role).
 4. Esegui `npm install` e `npm run dev`.
 
-## Migrazione Supabase
-Il progetto cloud deve avere già la migrazione `0001_initial_schema.sql`. Per completare lo schema esegui una sola volta, nel SQL Editor del progetto Supabase, il file:
+## Migrazioni Supabase
+- `0001_initial_schema.sql`: schema iniziale, profili, conti, movimenti, ricorrenze e obiettivi.
+- `0002_full_finance_and_sqlite_import.sql`: estensione additiva con giroconti, note, date di ricorrenza, ID legacy, categorie, registro importazioni, indici, grants e policy RLS.
+- `0003_secure_sqlite_importer.sql`: RPC `import_legacy_sqlite(jsonb)`, eseguibile solo da utenti autenticati, con importazione atomica e idempotente.
 
-`supabase/migrations/0002_full_finance_and_sqlite_import.sql`
-
-La migrazione è additiva: estende conti, movimenti, ricorrenze e obiettivi e crea categorie, batch di importazione e mappatura degli ID storici. Crea inoltre la funzione RPC autenticata `import_legacy_sqlite(jsonb)`. Non disattiva RLS. Le policy continuano a isolare i dati per utente.
+Le migrazioni sono già state applicate al progetto Supabase collegato. I file nel repository documentano lo schema riproducibile per ambienti futuri. Non rieseguire manualmente una migrazione su un progetto già aggiornato senza verificare prima lo stato delle tabelle.
 
 ## Funzioni applicative
 - Accesso tramite Supabase Magic Link.
-- Dashboard con saldo complessivo, entrate, uscite, conti e scadenze.
-- Movimenti: entrata, uscita e giroconto; ricerca, filtri, modifica, eliminazione ed esportazione CSV.
+- Dashboard con saldo complessivo, entrate, uscite e movimenti recenti.
+- Movimenti: entrata, uscita e giroconto; ricerca, filtri per tipo/conto/mese/categoria, modifica, eliminazione ed esportazione CSV.
 - Conti multipli con saldo iniziale, note e calcolo saldo da movimenti.
-- Ricorrenze settimanali, mensili e annuali con generazione manuale delle scadenze.
-- Obiettivi di risparmio con importo, avanzamento e scadenza.
+- Ricorrenze settimanali, mensili e annuali con generazione manuale delle scadenze e rispetto della data finale.
+- Obiettivi di risparmio con importo, avanzamento, note e scadenza.
 - Categorie personalizzabili.
 - Report mensile per entrate, uscite e saldo per categoria.
-- Importazione SQLite locale, anteprima, controlli di integrità, collegamenti ricostruiti, SHA-256 e importazione idempotente.
+- Importazione SQLite locale, anteprima, controlli, rimappatura dei collegamenti, SHA-256 e protezione dai duplicati.
 
 ## Importazione del vecchio database
-Apri **Importa database**, seleziona `finanze_personali.db` e controlla l'anteprima. Il browser legge il file tramite WASM: i byte del database non vengono caricati come file né committati nel repository. Solo i record estratti sono inviati alla funzione SQL autenticata per l'importazione nel tuo account.
+Apri **Importa database**, seleziona `finanze_personali.db` e controlla l'anteprima. Il browser legge il file tramite SQLite/WASM: il file non viene caricato come allegato, salvato su GitHub o conservato su un server. Solo i record estratti vengono inviati alla funzione SQL autenticata.
 
 Tabelle SQLite riconosciute: `accounts`, `transactions`, `recurring`, `goals`.
-- Gli ID locali vengono conservati in `legacy_import_map` per ricostruire i rapporti e impedire doppie importazioni.
-- Conti, saldi iniziali, date, categorie, note, trasferimenti e collegamenti alle regole ricorrenti vengono preservati.
-- Le regole ricorrenti restano regole: l'importatore non genera automaticamente movimenti futuri.
+- Conti, saldi iniziali e note vengono preservati.
+- Movimenti: tipo, importo, descrizione, categoria, data, conto di origine/destinazione, collegamento alla ricorrenza e data di creazione.
+- Ricorrenze desktop: giorno del mese, mese iniziale, mese finale, stato attivo e ultimo mese generato. Sono importate come regole mensili e non generano movimenti automaticamente.
+- Obiettivi: importo target, risparmio corrente, scadenza e note.
+- Gli ID originali sono conservati nelle colonne `legacy_source_id` per evitare duplicazioni e mantenere i collegamenti.
+- L'hash SHA-256 del file impedisce di importare accidentalmente due volte lo stesso database.
 - Il file originale sul computer non viene modificato.
-- Esegui l'importazione una prima volta su un account cloud vuoto o controlla con attenzione eventuali conti già esistenti con lo stesso nome.
+- I giroconti richiedono due conti distinti. Le ricorrenze giroconto del vecchio formato non sono importabili automaticamente perché la tabella SQLite `recurring` non memorizza il conto di destinazione: l'importatore le segnala prima dell'invio.
+
+Il database fornito in questa conversazione è stato analizzato in sola lettura: 2 conti, 4 movimenti, 4 ricorrenze e 0 obiettivi. I due file caricati avevano lo stesso SHA-256.
 
 ## Sicurezza e deploy
 - Non committare file `.env`, `.db`, `.sqlite` o backup.
 - Non mettere mai la service role key nel frontend.
-- Le tabelle finanziarie hanno RLS; la funzione di importazione è `SECURITY DEFINER` ma utilizza esclusivamente `auth.uid()` e scrive nell'account autenticato.
+- Le tabelle finanziarie hanno RLS; la RPC di importazione usa `SECURITY INVOKER` e `auth.uid()`, quindi opera esclusivamente nell'account autenticato.
 - Vercel deve usare `cloud-migration` come Production Branch. I commit su quel branch producono deployment Production; gli altri branch restano Preview.
 - La cartella desktop e i suoi updater non vengono modificati.
 
 ## Limiti da collaudare
-La struttura SQLite fornita contiene le quattro tabelle sopra indicate. La migrazione conserva tutte le colonne presenti in queste tabelle; eventuali funzioni applicative desktop ulteriori non rappresentate nel database devono essere verificate nel sorgente e riprodotte separatamente.
+L'importatore è stato implementato per lo schema SQLite desktop 3.x esaminato. Prima di considerare conclusa la migrazione dei dati, eseguire il test dall'interfaccia, controllare il riepilogo e verificare i saldi dei due conti e le date delle quattro ricorrenze.
