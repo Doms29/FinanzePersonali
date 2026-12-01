@@ -5,7 +5,6 @@ import datetime
 import hashlib
 import json
 import logging
-import os
 from pathlib import Path, PurePosixPath
 import shutil
 import subprocess
@@ -24,7 +23,10 @@ logging.basicConfig(filename=LOG_FILE, level=logging.INFO,
                     format="%(asctime)s %(levelname)s %(message)s")
 
 def fetch(url: str, timeout: int = 30) -> bytes:
-    req = urllib.request.Request(url, headers={"User-Agent": "FinanzePersonali-Updater/1.0", "Cache-Control": "no-cache"})
+    req = urllib.request.Request(url, headers={
+        "User-Agent": "FinanzePersonali-Updater/1.0",
+        "Cache-Control": "no-cache"
+    })
     with urllib.request.urlopen(req, timeout=timeout) as response:
         return response.read()
 
@@ -91,9 +93,10 @@ def apply_updates():
             raise
         logging.info("Aggiornamento completato alla versione %s", remote_version)
         try:
-            subprocess.run(["osascript", "-e",
-                'display notification "Aggiornamento completato: versione ' + remote_version + '" with title "Finanze Personali"'],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+            subprocess.run(
+                ["osascript", "-e", 'display notification "Aggiornamento completato: versione ' + remote_version + '" with title "Finanze Personali"'],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5
+            )
         except Exception:
             pass
     finally:
@@ -102,11 +105,12 @@ def apply_updates():
 def launch_app():
     if not APP.exists():
         raise FileNotFoundError("finanze_personali.py non trovato nella cartella: " + str(ROOT))
-    # sys.executable is the same Python installation used by this updater.
     log = open(LOG_FILE, "a", encoding="utf-8")
-    subprocess.Popen([sys.executable, str(APP)], cwd=str(ROOT),
-                     stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                     start_new_session=True, close_fds=True)
+    subprocess.Popen(
+        [sys.executable, str(APP)], cwd=str(ROOT),
+        stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+        start_new_session=True, close_fds=True
+    )
     logging.info("Applicazione avviata con %s", sys.executable)
 
 def main():
@@ -119,9 +123,10 @@ def main():
     except Exception:
         logging.exception("Avvio applicazione fallito")
         try:
-            subprocess.run(["osascript", "-e",
-                'display dialog "Impossibile avviare Finanze Personali. Controlla updater_mac.log nella cartella del programma." buttons {"OK"} with title "Finanze Personali"'],
-                timeout=10)
+            subprocess.run(
+                ["osascript", "-e", 'display dialog "Impossibile avviare Finanze Personali. Controlla updater_mac.log nella cartella del programma." buttons {"OK"} with title "Finanze Personali"'],
+                timeout=10
+            )
         except Exception:
             pass
 
