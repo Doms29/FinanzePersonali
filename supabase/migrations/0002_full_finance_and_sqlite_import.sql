@@ -23,12 +23,15 @@ create unique index if not exists transactions_recurring_once_idx
   where recurring_rule_id is not null;
 
 alter table public.recurring_rules
+  add column if not exists to_account_id uuid references public.accounts(id) on delete set null,
   add column if not exists day_of_month integer not null default 1,
   add column if not exists start_date date,
   add column if not exists end_date date,
   add column if not exists last_generated_on date,
   add column if not exists notes text not null default '';
 
+alter table public.recurring_rules drop constraint if exists recurring_rules_type_check;
+alter table public.recurring_rules add constraint recurring_rules_type_check check (type in ('income','expense','transfer'));
 alter table public.recurring_rules
   drop constraint if exists recurring_rules_day_of_month_check;
 alter table public.recurring_rules
@@ -201,9 +204,9 @@ begin
     v_next := date_trunc('month',v_ref)::date
       + (least(v_day, extract(day from (date_trunc('month',v_ref) + interval '1 month - 1 day'))::integer)-1);
 
-    insert into public.recurring_rules(user_id, account_id, description, amount, type, category,
+    insert into public.recurring_rules(user_id, account_id, to_account_id, description, amount, type, category,
       frequency, next_due, active, day_of_month, start_date, end_date, last_generated_on, notes)
-    values(v_user, v_account, coalesce(v_item->>'description',''), (v_item->>'amount')::numeric,
+    values(v_user, v_account, null, coalesce(v_item->>'description',''), (v_item->>'amount')::numeric,
       v_kind, coalesce(v_item->>'category','Altro'), 'monthly', v_next,
       coalesce((v_item->>'active')::boolean,true), v_day, v_start, v_end,
       case when coalesce(v_item->>'last_generated','') ~ '^\d{4}-\d{2}$'
