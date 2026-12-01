@@ -58,6 +58,10 @@ export async function inspectSQLiteFile(file: File): Promise<ImportPreview> {
   const SQL = await initSqlJs({ locateFile: () => wasmUrl })
   const db = new SQL.Database(bytes)
   try {
+    const integrity = db.exec('PRAGMA integrity_check')[0]?.values?.[0]?.[0]
+    if (integrity !== 'ok') throw new Error('Il database SQLite non supera il controllo di integrità: ' + String(integrity ?? 'nessun risultato'))
+    const fkIssues = db.exec('PRAGMA foreign_key_check')[0]?.values ?? []
+    if (fkIssues.length) throw new Error('Il database contiene collegamenti interni non validi (' + fkIssues.length + '). Correggilo prima di importare.')
     const tableResult = db.exec("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
     const present = new Set((tableResult[0]?.values ?? []).map(r => String(r[0])))
     const missingTables = TABLES.filter(t => !present.has(t))
@@ -78,9 +82,14 @@ export async function inspectSQLiteFile(file: File): Promise<ImportPreview> {
       kindOf(r.kind)
     }
     for (const r of recurringRows) {
+      if (asNum(r.amount) <= 0) throw new Error(`Importo non valido nella ricorrenza ${r.id}`)
+      if (asNum(r.day,1) < 1 || asNum(r.day,1) > 31) throw new Error(`Giorno non valido nella ricorrenza ${r.id}`)
+      if (asText(r.end_month) && !validMonth(asText(r.end_month))) throw new Error(`Mese finale non valido nella ricorrenza ${r.id}`)
+      if (asText(r.last_generated) && !validMonth(asText(r.last_generated))) throw new Error(`Ultimo mese generato non valido nella ricorrenza ${r.id}`)
       if (r.account_id != null && !accountIds.has(String(r.account_id))) throw new Error(`La ricorrenza ${r.id} fa riferimento a un conto inesistente.`)
       if (!validMonth(asText(r.start_month))) throw new Error(`La ricorrenza ${r.id} contiene un mese iniziale non valido.`)
-      kindOf(r.kind)
+      const k = kindOf(r.kind)
+      if (k === 'transfer' && (!r.to_account_id || String(r.to_account_id) === String(r.account_id))) throw new Error(`Il giroconto ${r.id} non ha un conto di destinazione valido.`)
     }
     const txs = transactionRows.map(r => ({...r, _kind:kindOf(r.kind)}))
     const dates = transactionRows.map(r=>asText(r.tx_date)).filter(x=>/^\d{4}-\d{2}-\d{2}$/.test(x)).sort()
@@ -96,6 +105,8 @@ export async function inspectSQLiteFile(file: File): Promise<ImportPreview> {
     for (const t of payload.transactions) {
       if (!t.tx_date || !/^\d{4}-\d{2}-\d{2}$/.test(t.tx_date)) throw new Error(`Data non valida nel movimento ${t.id}: ${t.tx_date}`)
       if (t.amount <= 0) throw new Error(`Importo non valido nel movimento ${t.id}`)
+      if (kindOf(t.kind)==='transfer' && (!t.to_account_id || t.to_account_id===t.account_id)) throw new Error(`Il giroconto ${t.id} non ha un conto di destinazione valido.`)
+      if (t.created_at && Number.isNaN(Date.parse(t.created_at))) throw new Error(`Data di creazione non valida nel movimento ${t.id}`)
     }
     for (const g of payload.goals) {
       if (!g.name.trim() || g.target <= 0 || g.saved < 0) throw new Error(`Obiettivo ${g.id} con dati non validi.`)
