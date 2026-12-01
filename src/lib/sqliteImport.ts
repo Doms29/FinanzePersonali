@@ -94,14 +94,13 @@ export async function inspectSQLiteFile(file: File): Promise<ImportPreview> {
       if (asText(r.end_month) && !validMonth(asText(r.end_month))) throw new Error(`La ricorrenza ${r.id} contiene un mese finale non valido.`)
       if (asText(r.last_generated) && !validMonth(asText(r.last_generated))) throw new Error(`La ricorrenza ${r.id} contiene un ultimo mese generato non valido.`)
     }
-    const txs = transactionRows.map(r => ({...r, _kind:kindOf(r.kind)}))
     const dates = transactionRows.map(r=>asText(r.tx_date)).filter(x=>/^\d{4}-\d{2}-\d{2}$/.test(x)).sort()
     const categories = [...new Set([...transactionRows,...recurringRows].map(r=>asText(r.category).trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'it'))
     const payload: LegacyPayload = {
       source_name: file.name,
       sha256: fingerprint,
       accounts: accountRows.map(r=>({id:asNum(r.id),name:asText(r.name),opening:asNum(r.opening),notes:asText(r.notes)})),
-      transactions: txs.map(r=>({id:asNum(r.id),tx_date:asText(r.tx_date),kind:asText(r.kind),amount:asNum(r.amount),category:asText(r.category,'Altro'),description:asText(r.description),account_id:asNullableId(r.account_id),to_account_id:asNullableId(r.to_account_id),recurring_id:asNullableId(r.recurring_id),created_at:r.created_at == null ? null : asText(r.created_at)})),
+      transactions: transactionRows.map(r=>({id:asNum(r.id),tx_date:asText(r.tx_date),kind:asText(r.kind),amount:asNum(r.amount),category:asText(r.category,'Altro'),description:asText(r.description),account_id:asNullableId(r.account_id),to_account_id:asNullableId(r.to_account_id),recurring_id:asNullableId(r.recurring_id),created_at:r.created_at == null ? null : asText(r.created_at)})),
       recurring: recurringRows.map(r=>({id:asNum(r.id),active:Boolean(asNum(r.active)),kind:asText(r.kind),amount:asNum(r.amount),category:asText(r.category,'Altro'),description:asText(r.description),account_id:asNullableId(r.account_id),day:asNum(r.day,1),start_month:asText(r.start_month),end_month:asText(r.end_month),last_generated:asText(r.last_generated)})),
       goals: goalRows.map(r=>({id:asNum(r.id),name:asText(r.name),target:asNum(r.target),saved:asNum(r.saved),deadline:asText(r.deadline),notes:asText(r.notes)}))
     }
