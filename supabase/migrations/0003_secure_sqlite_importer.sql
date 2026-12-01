@@ -82,7 +82,7 @@ begin
       active,day_of_month,start_month,end_month,last_generated_month,start_date,end_date,last_generated_on,notes,legacy_source_id)
     values(v_user,case when coalesce(v_item->>'account_id','')='' then null else (v_account_map->>(v_item->>'account_id'))::uuid end,
       null,coalesce(v_item->>'description',''),(v_item->>'amount')::numeric,v_type,nullif(v_item->>'category',''),
-      'monthly',v_next,coalesce((v_item->>'active')::boolean,true),v_day,v_start,v_end,v_last,v_start,v_end,v_last,'',v_id)
+      'monthly',v_next,coalesce((v_item->>'active')::boolean,true),v_day,v_start,v_end,v_last,v_start,case when v_end is null then null else (v_end + interval '1 month - 1 day')::date end,v_last,'',v_id)
     on conflict (user_id,legacy_source_id) where legacy_source_id is not null
     do update set account_id=excluded.account_id,description=excluded.description,amount=excluded.amount,type=excluded.type,
       category=excluded.category,next_due=excluded.next_due,active=excluded.active,day_of_month=excluded.day_of_month,
