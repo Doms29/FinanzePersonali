@@ -186,8 +186,8 @@ begin
     end if;
 
     v_kind := case lower(coalesce(v_item->>'kind',''))
-      when 'entrata' then 'income' when 'income' then 'income'
-      when 'uscita' then 'expense' when 'expense' then 'expense'
+      when 'entrata' then 'income' when 'income' then 'income' when 'incasso' then 'income'
+      when 'uscita' then 'expense' when 'expense' then 'expense' when 'spesa' then 'expense' when 'pagamento' then 'expense'
       when 'giroconto' then 'transfer' when 'trasferimento' then 'transfer' when 'transfer' then 'transfer'
       else null end;
     if v_kind is null then raise exception 'Tipo ricorrenza non riconosciuto: %', coalesce(v_item->>'kind','(vuoto)'); end if;
@@ -208,7 +208,7 @@ begin
       frequency, next_due, active, day_of_month, start_date, end_date, last_generated_on, notes)
     values(v_user, v_account, null, coalesce(v_item->>'description',''), (v_item->>'amount')::numeric,
       v_kind, coalesce(v_item->>'category','Altro'), 'monthly', v_next,
-      coalesce((v_item->>'active')::boolean,true), v_day, v_start, v_end,
+      coalesce((v_item->>'active')::boolean,true) and (v_end is null or v_next <= v_end), v_day, v_start, v_end,
       case when coalesce(v_item->>'last_generated','') ~ '^\d{4}-\d{2}$'
         then (to_date(v_item->>'last_generated' || '-01','YYYY-MM-DD') + interval '1 month - 1 day')::date else null end,
       '')
