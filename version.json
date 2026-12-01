@@ -12,6 +12,9 @@
     },
     "Avvia_Finanze.vbs": {
       "sha256": "7103ee421ae6bb1d24fc5bda805b26c94960f48e809860e4019f0054124fd4f2"
+    },
+    "updater.ps1": {
+      "sha256": "e374d23cd04cf800a393fea0576904afa8edca7e65e7f503abc38876c0f0e0a7"
     }
   }
 }
