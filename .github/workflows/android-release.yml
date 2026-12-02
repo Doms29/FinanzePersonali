@@ -74,6 +74,7 @@ jobs:
         run: |
           echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/finanze-release.jks"
           echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/finanze-release.jks" >> "$GITHUB_ENV"
+          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/finanze-release.jks"
           VERSION_CODE=$((GITHUB_RUN_NUMBER + 1))
           VERSION_NAME="1.0.$VERSION_CODE"
           echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
