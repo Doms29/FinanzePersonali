@@ -26,3 +26,5 @@
 .setup-card .install-card{margin-top:20px;padding:13px;background:#0d192a}
 .setup-card .install-copy h2{font-size:13px}
 @media(max-width:650px){.install-card{padding:12px}.install-copy h2{font-size:13px}.install-instructions{font-size:11px}}
+.currency-setting{display:flex;align-items:center;gap:8px;margin:0;color:#aab7ca;font-size:12px;white-space:nowrap}.currency-setting select{width:auto;padding:7px 9px;border-radius:9px;font-size:12px}.currency-note{margin:-8px 0 12px;color:#8794a9;font-size:11px;text-align:right}.currency-note strong{color:#d4deeb}
+@media(max-width:720px){.currency-setting{font-size:0;gap:4px}.currency-setting select{font-size:11px;padding:6px}.currency-note{text-align:left;margin-top:8px}}

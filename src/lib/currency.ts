@@ -1,0 +1,44 @@
+Warning: truncated output (original token count: 494)
+Total output lines: 48
+
+export type Currency = 'EUR' | 'USD'
+
+export type CurrencyRate = {
+  date: string
+  eurToUsd: number
+}
+
+const rateStorageKey = 'finanze-personali-fx-eur-usd-v1'
+const maxRateAgeMs = 24 * 60 * 60 * 1000
+
+export function readCachedRate(): CurrencyRate | null {
+  try {
+    const raw = localStorage.getItem(rateStorageKey)
+    if (!raw) return null
+    const cached = JSON.parse(raw) as { savedAt: number; rate: CurrencyRate }
+    if (!cached.rate || !Number.isFinite(cached.rate.eurToUsd) || cached.rate.eurToUsd <= 0) return null
+    if (Date.now() - cached.savedAt > maxRateAgeMs) return null
+    return cached.rate
+  } catch {
+    return null
+  }
+}
+
+export async function fetchLatestRate(): Promise<CurrencyRate> {
+  const response = await fetch('https://api.frankfurter.dev/v2/rates?base=EUR&quotes…94 tokens truncated…| !Number.isFinite(row.rate) || Number(row.rate) <= 0) {
+    throw new Error('La risposta del servizio cambi non è valida.')
+  }
+  const rate = { date: row.date, eurToUsd: Number(row.rate) }
+  try { localStorage.setItem(rateStorageKey, JSON.stringify({ savedAt: Date.now(), rate })) } catch { /* cache is optional */ }
+  return rate
+}
+
+export function convertCurrency(amount: number, from: Currency, to: Currency, eurToUsd: number | null): number | null {
+  if (from === to) return amount
+  if (!eurToUsd || !Number.isFinite(eurToUsd) || eurToUsd <= 0) return null
+  return from === 'EUR' ? amount * eurToUsd : amount / eurToUsd
+}
+
+export function formatCurrency(amount: number, currency: Currency): string {
+  return new Intl.NumberFormat('it-IT', { style: 'currency', currency }).format(amount)
+}
