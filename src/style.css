@@ -10,3 +10,19 @@
 .spending-allowance{display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px 16px;padding:20px;margin-bottom:22px;border:1px solid #466a4b;border-radius:15px;background:linear-gradient(110deg,#203b2e,#182c2c)}.spending-allowance .eyebrow{color:#b4ed8c}.spending-allowance h2{font:800 21px Manrope;margin:0}.spending-allowance p:not(.eyebrow){margin:5px 0 0;color:#c0ccda;font-size:12px}.spending-allowance>strong{grid-column:2;grid-row:1 / span 2;color:#b9f486;font:800 30px Manrope;white-space:nowrap}.spending-allowance>small{grid-column:1 / -1;color:#9eabc0;font-size:11px}.spending-allowance.is-negative{border-color:#744248;background:linear-gradient(110deg,#39232c,#28202b)}.spending-allowance.is-negative>strong{color:#ff8585}.spending-allowance.is-negative .eyebrow{color:#ffaaaa}
 @media(max-width:900px){.forecast-summary{grid-template-columns:1fr 1fr}}
 @media(max-width:650px){.forecast-heading h2{font-size:18px}.forecast-heading>strong{font-size:22px}.spending-allowance{padding:15px}.spending-allowance h2{font-size:18px}.spending-allowance>strong{font-size:23px}.forecast-summary{grid-template-columns:1fr}.forecast-row{align-items:flex-start}.forecast-row>strong{font-size:11px}}
+.install-card{position:relative;margin:10px 0 16px;padding:14px 16px;border:1px solid #34445c;border-radius:15px;background:linear-gradient(110deg,#17263a,#121d2e)}
+.install-card-heading{display:flex;align-items:center;gap:11px}
+.install-icon{width:38px;height:38px;flex-shrink:0;display:grid;place-items:center;border-radius:11px;background:#a6f06c;color:#142116}
+.install-copy{flex:1;min-width:0}
+.install-copy h2{margin:0;color:#e8edf5;font:700 14px Manrope}
+.install-copy p{margin:4px 0 0;color:#9eabc0;font-size:11px}
+.install-dismiss{width:30px;height:30px}
+.install-instructions{display:flex;align-items:flex-start;gap:7px;margin:12px 0 0;color:#b8c5d8;font-size:12px;line-height:1.55}
+.install-instructions svg,.install-menu-dots{flex-shrink:0;color:#b9f486}
+.install-instructions b{color:#e8edf5}
+.install-menu-dots{font-size:20px;line-height:12px;font-weight:700}
+.install-action{width:100%;margin-top:12px;text-decoration:none;font-size:12px}
+.install-apk-note,.install-release-status{display:block;margin:10px 0 0;color:#8794a9;font-size:11px;line-height:1.5}
+.setup-card .install-card{margin-top:20px;padding:13px;background:#0d192a}
+.setup-card .install-copy h2{font-size:13px}
+@media(max-width:650px){.install-card{padding:12px}.install-copy h2{font-size:13px}.install-instructions{font-size:11px}}
