@@ -157,6 +157,7 @@ class SupabaseRepository(context: Context) {
                         addProperty("description", rule.get("description").asString)
                         addProperty("amount", rule.get("amount").asDouble)
                         addProperty("type", kind)
+                        rule.get("currency")?.takeUnless { it.isJsonNull }?.asString?.let { addProperty("currency", it) }
                         if (categoryName == null) add("category", null) else addProperty("category", categoryName)
                         if (categoryId == null) add("category_id", null) else addProperty("category_id", categoryId)
                         rule.get("account_id")?.let { add("account_id", it) }
