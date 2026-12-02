@@ -22,7 +22,7 @@ PWA React/TypeScript per Windows, macOS, iOS e Android. Il progetto cloud vive s
 Stato del progetto configurato: `0001_initial_schema.sql` è già stata eseguita nel progetto Supabase. Le migrazioni `0002` e `0003` sono state aggiunte al repository ma **devono ancora essere eseguite** nel SQL Editor del progetto, in quest'ordine. Non considerare attiva l'importazione SQLite finché entrambe non restituiscono esito positivo.
 
 ## Funzioni applicative
-- Accesso tramite Supabase Magic Link.
+- Registrazione e accesso tramite email e password con Supabase Auth; conferma email al primo accesso.
 - Dashboard mensile: saldo disponibile calcolato fino a oggi, entrate e uscite del mese selezionato, conti, ricorrenze e uscite per categoria.
 - Movimenti: entrata, uscita e giroconto; ricerca, filtri per tipo/conto/mese/categoria, modifica, eliminazione ed esportazione CSV.
 - Conti multipli con saldo iniziale, note e calcolo saldo da movimenti.
