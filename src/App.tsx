@@ -49,8 +49,12 @@ export default function App() {
   const [categories,setCategories]=useState<Category[]>([])
   const [loading,setLoading]=useState(false)
   const [busy,setBusy]=useState(false)
-  const [error,setError]=useState('')
+  const [error,setErrorState]=useState('')
   const [notice,setNotice]=useState('')
+  const setError = (message:string) => {
+    setErrorState(message)
+    if(message) setNotice('')
+  }
   const [txForm,setTxForm]=useState(emptyTx())
   const [editingTx,setEditingTx]=useState<string|null>(null)
   const [showTxForm,setShowTxForm]=useState(false)
