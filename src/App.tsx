@@ -17,6 +17,7 @@ type Tx = { id:string; description:string; amount:number; type:TxType; occurred_
 type Recurring = { id:string; description:string; amount:number; type:TxType; category:string|null; account_id:string|null; to_account_id:string|null; frequency:'weekly'|'monthly'|'yearly'; next_due:string; active:boolean; day_of_month:number; start_date:string|null; end_date:string|null; notes:string|null }
 type Goal = { id:string; name:string; target_amount:number; current_amount:number; target_date:string|null; notes:string }
 type Category = { id:string; name:string; kind:string; color:string }
+const AUTH_REDIRECT_URL = 'https://finanzepersonali-domss.vercel.app'
 const euro = (n:number) => new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'}).format(n)
 const today = () => { const d=new Date(); return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-') }
 const monthNow = () => today().slice(0,7)
@@ -135,7 +136,7 @@ export default function App() {
     setBusy(true);setError('');setAuthMessage('')
     try {
       if(authMode==='signup') {
-        const {data,error}=await supabase.auth.signUp({email:email.trim(),password,options:{emailRedirectTo:window.location.origin}})
+        const {data,error}=await supabase.auth.signUp({email:email.trim(),password,options:{emailRedirectTo:AUTH_REDIRECT_URL}})
         if(error)throw error
         if(data.session) setAuthMessage('Account creato. Accesso effettuato.')
         else setAuthMessage('Account creato. Controlla la tua email e conferma l’indirizzo: dopo la conferma potrai accedere con email e password.')
@@ -149,7 +150,7 @@ export default function App() {
   async function resetPassword() {
     if(!supabase||!email.trim()){setError('Inserisci prima il tuo indirizzo email.');return}
     setBusy(true);setError('');setAuthMessage('')
-    const {error}=await supabase.auth.resetPasswordForEmail(email.trim(),{redirectTo:window.location.origin})
+    const {error}=await supabase.auth.resetPasswordForEmail(email.trim(),{redirectTo:AUTH_REDIRECT_URL})
     if(error)setError(error.message)
     else setAuthMessage('Se l’indirizzo è registrato, riceverai un’email con il link per reimpostare la password.')
     setBusy(false)
