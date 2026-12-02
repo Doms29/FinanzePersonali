@@ -85,11 +85,29 @@ jobs:
       - name: Publish APK release
         if: steps.signing.outputs.configured == 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
+          set -euo pipefail
           APK_PATH="androidApp/build/outputs/apk/release/androidApp-release.apk"
-          test -f "$APK_PATH"
-          gh release create "android-v$VERSION_NAME" "$APK_PATH#FinanzePersonali.apk" \
+          if [[ ! -s "$APK_PATH" ]]; then
+            echo "::error::Signed APK was not found at the expected path: $APK_PATH"
+            echo "APK files produced by the build:"
+            find androidApp/build/outputs/apk -type f -print 2>/dev/null || true
+            exit 1
+          fi
+
+          RELEASE_TAG="android-v$VERSION_NAME"
+          gh release create "$RELEASE_TAG" "$APK_PATH#FinanzePersonali.apk" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
             --title "Finanze Personali Android $VERSION_NAME" \
             --notes "APK Android firmato. Versione $VERSION_NAME."
+
+          RELEASE_URL=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url --jq '.url')
+          {
+            echo "## APK Android pubblicato"
+            echo "- Versione: $VERSION_NAME"
+            echo "- Release: $RELEASE_URL"
+            echo "- File: FinanzePersonali.apk"
+          } >> "$GITHUB_STEP_SUMMARY"
