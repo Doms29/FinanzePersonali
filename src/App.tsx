@@ -37,7 +37,9 @@ export default function App() {
   const [session,setSession]=useState<Session|null>(null)
   const [authReady,setAuthReady]=useState(false)
   const [email,setEmail]=useState('')
-  const [sent,setSent]=useState(false)
+  const [password,setPassword]=useState('')
+  const [authMode,setAuthMode]=useState<'login'|'signup'>('login')
+  const [authMessage,setAuthMessage]=useState('')
   const [tab,setTab]=useState<Tab>('overview')
   const [dashboardMonth,setDashboardMonth]=useState(monthNow())
   const [calendarMonth,setCalendarMonth]=useState(monthNow())
@@ -129,9 +131,26 @@ export default function App() {
 
   async function login(e:FormEvent) {
     e.preventDefault();if(!supabase)return
-    setBusy(true);setError('')
-    const {error}=await supabase.auth.signInWithOtp({email,options:{emailRedirectTo:window.location.origin}})
-    if(error)setError(error.message);else setSent(true)
+    setBusy(true);setError('');setAuthMessage('')
+    try {
+      if(authMode==='signup') {
+        const {data,error}=await supabase.auth.signUp({email:email.trim(),password,options:{emailRedirectTo:window.location.origin}})
+        if(error)throw error
+        if(data.session) setAuthMessage('Account creato. Accesso effettuato.')
+        else setAuthMessage('Account creato. Controlla la tua email e conferma l’indirizzo: dopo la conferma potrai accedere con email e password.')
+      } else {
+        const {error}=await supabase.auth.signInWithPassword({email:email.trim(),password})
+        if(error)throw error
+      }
+    } catch(e) { setError(errorText(e)) }
+    finally { setBusy(false) }
+  }
+  async function resetPassword() {
+    if(!supabase||!email.trim()){setError('Inserisci prima il tuo indirizzo email.');return}
+    setBusy(true);setError('');setAuthMessage('')
+    const {error}=await supabase.auth.resetPasswordForEmail(email.trim(),{redirectTo:window.location.origin})
+    if(error)setError(error.message)
+    else setAuthMessage('Se l’indirizzo è registrato, riceverai un’email con il link per reimpostare la password.')
     setBusy(false)
   }
   async function logout(){await supabase?.auth.signOut();setTransactions([]);setAccounts([])}
@@ -346,7 +365,7 @@ export default function App() {
   ]
   if(!isConfigured)return <main className="setup"><div className="setup-card"><div className="logo"><Wallet/></div><p className="eyebrow">FINANZE PERSONALI · CLOUD</p><h1>Configurazione<br/>necessaria.</h1><p>Imposta le variabili VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY nell'ambiente Vercel. Non usare mai la service role key nel frontend.</p></div></main>
   if(!authReady)return <main className="setup"><div className="setup-card">Caricamento sessione…</div></main>
-  if(!session)return <main className="setup"><form className="setup-card" onSubmit={login}><div className="logo"><Wallet/></div><p className="eyebrow">FINANZE PERSONALI · CLOUD</p><h1>Accedi al<br/>tuo spazio.</h1><p>Inserisci la tua email: riceverai un link sicuro per accedere.</p><label>Email</label><input type="email" required value={email} onChange={e=>setEmail(e.target.value)} placeholder="nome@email.com"/><button className="primary full" disabled={busy}>{busy?'Invio…':'Invia link di accesso'}</button>{sent&&<p className="success">Controlla la tua casella email per il link di accesso.</p>}{error&&<p className="error">{error}</p>}</form></main>
+  if(!session)return <main className="setup"><form className="setup-card" onSubmit={login}><div className="logo"><Wallet/></div><p className="eyebrow">FINANZE PERSONALI · CLOUD</p><h1>{authMode==='login'?<>Bentornato<br/>nel tuo spazio.</>:<>Crea il tuo<br/>account.</>}</h1><p>{authMode==='login'?'Accedi con la tua email e la tua password.':'Registrati con email e password. Ti chiederemo di confermare il tuo indirizzo email.'}</p><div className="auth-switch"><button type="button" className={authMode==='login'?'active':''} onClick={()=>{setAuthMode('login');setError('');setAuthMessage('')}}>Accedi</button><button type="button" className={authMode==='signup'?'active':''} onClick={()=>{setAuthMode('signup');setError('');setAuthMessage('')}}>Crea account</button></div><label>Email</label><input type="email" required autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="nome@email.com"/><label>Password</label><input type="password" required minLength={8} autoComplete={authMode==='login'?'current-password':'new-password'} value={password} onChange={e=>setPassword(e.target.value)} placeholder="Almeno 8 caratteri"/>{authMode==='login'&&<button type="button" className="auth-link" onClick={()=>void resetPassword()} disabled={busy}>Password dimenticata?</button>}<button className="primary full" disabled={busy}>{busy?(authMode==='login'?'Accesso…':'Creazione account…'):(authMode==='login'?'Accedi':'Crea account')}</button>{authMessage&&<p className="success">{authMessage}</p>}{error&&<p className="error">{error}</p>}<p className="muted auth-footnote">La password viene gestita in modo sicuro da Supabase. Non viene salvata in chiaro.</p></form></main>
 
   return <main className="app">
     <header className="app-header"><div className="brand"><div className="logo small"><Wallet/></div><div><b>Finanze Personali</b><span>Il tuo quadro finanziario</span></div></div><div className="header-actions"><div className="cloud-pill"><span/>{loading?'Aggiornamento dati…':'Sincronizzato sul cloud'}</div><button className="icon-btn" onClick={backupJson} title="Scarica backup dati"><Download size={17}/></button><button className="icon-btn" onClick={()=>void loadAll()} title="Aggiorna"><RefreshCw size={17}/></button><button className="icon-btn" onClick={()=>void logout()} title="Esci"><LogOut size={17}/></button></div></header>
