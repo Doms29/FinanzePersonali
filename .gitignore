@@ -13,6 +13,9 @@ build/
 
 # Local secrets and financial data
 .env.local
+*.jks
+*.keystore
+local.properties
 *.db
 *.sqlite
 *.sqlite3
