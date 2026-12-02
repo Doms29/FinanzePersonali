@@ -9,4 +9,16 @@ __pycache__/
 backup_update_*/
 dist/
 build/
+**/build/
+.gradle/
+.kotlin/
+local.properties
+*.apk
+*.aab
 *.spec
+
+# Local secrets and financial data
+.env.local
+*.db
+*.sqlite
+*.sqlite3
