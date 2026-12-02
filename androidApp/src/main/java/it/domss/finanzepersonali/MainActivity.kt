@@ -24,20 +24,43 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.platform.LocalContext
 import com.google.gson.JsonObject
+import org.json.JSONArray
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.YearMonth
 import java.util.Locale
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val Ink = Color(0xFF0B1220)
 private val Panel = Color(0xFF151F30)
 private val Mint = Color(0xFFA8F06A)
 private val Muted = Color(0xFFA0AEC2)
 private val Hairline = Color(0xFF29374D)
-private val euroFormat = NumberFormat.getCurrencyInstance(Locale.ITALY)
-private fun money(value: Double) = euroFormat.format(value)
+private fun money(value: Double, currency: String = "EUR"): String = NumberFormat.getCurrencyInstance(Locale.ITALY).apply { this.currency = java.util.Currency.getInstance(if (currency == "USD") "USD" else "EUR") }.format(value)
+private data class FxQuote(val eurToUsd: Double, val date: String)
+private fun convertAmount(amount: Double, currency: String, target: String, quote: FxQuote?): Double? {
+    if (amount == 0.0) return 0.0
+    val source = if (currency == "USD") "USD" else "EUR"
+    val destination = if (target == "USD") "USD" else "EUR"
+    if (source == destination) return amount
+    val rate = quote?.eurToUsd ?: return null
+    return if (source == "EUR") amount * rate else amount / rate
+}
+private fun currencyForAccount(data: FinanceData, accountId: String?, fallback: String = "EUR"): String = data.accounts.firstOrNull { it.s("id") == accountId }?.s("currency", fallback) ?: fallback
+private suspend fun fetchFxQuote(): FxQuote = withContext(Dispatchers.IO) {
+    val request = Request.Builder().url("https://api.frankfurter.dev/v2/rates?base=EUR&quotes=USD").build()
+    OkHttpClient().newCall(request).execute().use { response ->
+        check(response.isSuccessful) { "Cambio online non disponibile." }
+        val item = JSONArray(response.body?.string().orEmpty()).getJSONObject(0)
+        FxQuote(item.getDouble("rate"), item.getString("date"))
+    }
+}
 private fun JsonObject.s(key: String, fallback: String = "") = get(key)?.takeUnless { it.isJsonNull }?.asString ?: fallback
 private fun JsonObject.d(key: String, fallback: Double = 0.0) = get(key)?.takeUnless { it.isJsonNull }?.asDouble ?: fallback
 private fun JsonObject.b(key: String, fallback: Boolean = false) = get(key)?.takeUnless { it.isJsonNull }?.asBoolean ?: fallback
@@ -57,6 +80,7 @@ private fun FinanceApp(repo: SupabaseRepository) {
     val colors = darkColorScheme(primary = Mint, onPrimary = Ink, background = Ink, surface = Panel, onSurface = Color(0xFFE7ECF5), onSurfaceVariant = Muted, outline = Hairline)
     MaterialTheme(colorScheme = colors) {
         val scope = rememberCoroutineScope()
+        val context = LocalContext.current
         var session by remember { mutableStateOf(repo.restoreSession()) }
         var ready by remember { mutableStateOf(false) }
         var data by remember { mutableStateOf(FinanceData()) }
@@ -72,6 +96,15 @@ private fun FinanceApp(repo: SupabaseRepository) {
         var pendingDelete by remember { mutableStateOf<DeleteTarget?>(null) }
         var savingGoal by remember { mutableStateOf<JsonObject?>(null) }
         var savingAmount by remember { mutableStateOf("") }
+        var displayCurrency by remember { mutableStateOf(context.getSharedPreferences("finance_display", 0).getString("currency", "EUR") ?: "EUR") }
+        val fxPrefs = remember { context.getSharedPreferences("finance_fx", 0) }
+        var fxQuote by remember { mutableStateOf<FxQuote?>(run {
+            val savedAt = fxPrefs.getLong("saved_at", 0L)
+            val rate = fxPrefs.getString("eur_usd", null)?.toDoubleOrNull()
+            val date = fxPrefs.getString("date", null)
+            if (System.currentTimeMillis() - savedAt < 86_400_000L && rate != null && date != null) FxQuote(rate, date) else null
+        }) }
+        var fxLoading by remember { mutableStateOf(false) }
 
         fun refresh() {
             val current = session ?: return
@@ -90,6 +123,16 @@ private fun FinanceApp(repo: SupabaseRepository) {
             }
         }
         LaunchedEffect(session) { if (session != null) refresh() else ready = true }
+        LaunchedEffect(session) {
+            if (session != null) {
+                fxLoading = true
+                runCatching { fetchFxQuote() }.onSuccess { quote ->
+                    fxQuote = quote
+                    fxPrefs.edit().putString("eur_usd", quote.eurToUsd.toString()).putString("date", quote.date).putLong("saved_at", System.currentTimeMillis()).apply()
+                }
+                fxLoading = false
+            }
+        }
 
         Surface(Modifier.fillMaxSize(), color = Ink) {
             if (session == null) {
@@ -107,7 +150,8 @@ private fun FinanceApp(repo: SupabaseRepository) {
                     }
                 }
             } else {
-                val computed = remember(data) { calculateAllowance(data) }
+                val computed = remember(data, displayCurrency, fxQuote) { calculateAllowance(data, displayCurrency, fxQuote) }
+                val hasUnavailableFx = fxQuote == null && (computed.balance == null || (computed.payday != null && computed.reserved == null))
                 Scaffold(
                     containerColor = Ink,
                     bottomBar = { NavigationBar(containerColor = Panel) {
@@ -123,15 +167,22 @@ private fun FinanceApp(repo: SupabaseRepository) {
                                 if (page in listOf("Ricorrenze", "Obiettivi", "Report", "Scadenze", "Categorie")) IconButton(onClick = { page = "Altro" }) { Icon(Icons.Default.ArrowBack, "Indietro", tint = Muted) }
                                 Column { Text("FINANZE PERSONALI", color = Mint, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp); Text(page, fontSize = 24.sp, fontWeight = FontWeight.Bold) }
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically) { if (loading) CircularProgressIndicator(Modifier.size(20.dp), color = Mint, strokeWidth = 2.dp); IconButton(onClick = { refresh() }) { Icon(Icons.Default.Sync, "Sincronizza", tint = Muted) }; IconButton(onClick = { scope.launch { repo.logout(session); session = null; data = FinanceData() } }) { Icon(Icons.Default.Logout, "Esci", tint = Muted) } }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                listOf("EUR", "USD").forEach { currency -> FilterChip(selected = displayCurrency == currency, onClick = { displayCurrency = currency; context.getSharedPreferences("finance_display", 0).edit().putString("currency", currency).apply() }, label = { Text(currency) }, modifier = Modifier.padding(end = 4.dp)) }
+                                if (loading || fxLoading) CircularProgressIndicator(Modifier.size(18.dp), color = Mint, strokeWidth = 2.dp)
+                                IconButton(onClick = { refresh(); scope.launch { runCatching { fetchFxQuote() }.onSuccess { quote -> fxQuote = quote; fxPrefs.edit().putString("eur_usd", quote.eurToUsd.toString()).putString("date", quote.date).putLong("saved_at", System.currentTimeMillis()).apply() } } }) { Icon(Icons.Default.Sync, "Sincronizza e aggiorna cambio", tint = Muted) }
+                                IconButton(onClick = { scope.launch { repo.logout(session); session = null; data = FinanceData() } }) { Icon(Icons.Default.Logout, "Esci", tint = Muted) }
+                            }
                         }
+                        if (fxQuote != null) Text("Cambio di riferimento · 1 EUR = ${String.format(Locale.ITALY, "%.4f", fxQuote!!.eurToUsd)} USD · ${fxQuote!!.date}", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(start = 20.dp, bottom = 4.dp))
+                        else if (hasUnavailableFx) NoticeCard("Cambio online non disponibile. I riepiloghi in valuta mista sono sospesi; gli importi dei singoli conti restano nella loro valuta.", true) { }
                         if (error.isNotBlank()) NoticeCard(error, true) { error = "" }
                         if (banner.isNotBlank()) NoticeCard(banner, false) { banner = "" }
                         when (page) {
-                            "Panoramica" -> Dashboard(data, computed, Modifier.weight(1f), onOpen = { page = it }, onRefresh = { refresh() })
+                            "Panoramica" -> Dashboard(data, computed, displayCurrency, hasUnavailableFx, Modifier.weight(1f), onOpen = { page = it }, onRefresh = { refresh() })
                             "Movimenti" -> MovementList(data, Modifier.weight(1f), onEdit = { editingRecord = it; form = "Movimenti" }, onDelete = { pendingDelete = DeleteTarget("transactions", it) })
                             "Conti" -> AccountList(data, Modifier.weight(1f), onEdit = { editingRecord = it; form = "Conti" }, onDelete = { pendingDelete = DeleteTarget("accounts", it) })
-                            else -> OtherPages(page, data, Modifier.weight(1f), onPage = { page = it }, onAddSaving = { savingGoal = it; savingAmount = "" }, onEdit = { table, item -> editingRecord = item; form = when (table) { "recurring_rules" -> "Ricorrenze"; "savings_goals" -> "Obiettivi"; else -> "Categorie" } }, onDelete = { table, item -> pendingDelete = DeleteTarget(table, item) })
+                            else -> OtherPages(page, data, displayCurrency, fxQuote, hasUnavailableFx, Modifier.weight(1f), onPage = { page = it }, onAddSaving = { savingGoal = it; savingAmount = "" }, onEdit = { table, item -> editingRecord = item; form = when (table) { "recurring_rules" -> "Ricorrenze"; "savings_goals" -> "Obiettivi"; else -> "Categorie" } }, onDelete = { table, item -> pendingDelete = DeleteTarget(table, item) })
                         }
                     }
                 }
@@ -147,7 +198,7 @@ private fun FinanceApp(repo: SupabaseRepository) {
                                     val movementType = values.s("type")
                                     val categoryName = values.s("category").ifBlank { null }.takeIf { movementType != "transfer" }
                                     val categoryId = data.categories.firstOrNull { it.s("name").equals(categoryName, true) && it.s("kind") in listOf(movementType, "both") }?.s("id")
-                                    repo.updateCurrentMonthRecurringMovement(active, id, json("description" to values.s("description"), "amount" to values.d("amount"), "type" to movementType, "category" to categoryName, "category_id" to categoryId, "account_id" to values.s("account_id").ifBlank { null }, "to_account_id" to values.s("to_account_id").ifBlank { null }))
+                                    repo.updateCurrentMonthRecurringMovement(active, id, json("description" to values.s("description"), "amount" to values.d("amount"), "type" to movementType, "currency" to values.s("currency", "EUR"), "category" to categoryName, "category_id" to categoryId, "account_id" to values.s("account_id").ifBlank { null }, "to_account_id" to values.s("to_account_id").ifBlank { null }))
                                 }
                             }
                             repo.load(active)
@@ -211,27 +262,31 @@ private fun LoginScreen(email: String, onEmail: (String) -> Unit, password: Stri
     }
 }
 
-private data class Allowance(val balance: Double, val available: Double?, val payday: String?, val reserved: Double)
-private data class Due(val date: LocalDate, val amount: Double, val income: Boolean, val recurringId: String? = null)
+private data class Allowance(val balance: Double?, val available: Double?, val payday: String?, val reserved: Double?)
+private data class Due(val date: LocalDate, val amount: Double, val currency: String, val income: Boolean, val recurringId: String? = null)
 private data class DeleteTarget(val table: String, val item: JsonObject)
 
-private fun calculateAllowance(data: FinanceData): Allowance {
+private fun calculateAllowance(data: FinanceData, displayCurrency: String, quote: FxQuote?): Allowance {
     val today = LocalDate.now()
-    var balance = data.accounts.sumOf { it.d("opening_balance") }
-    data.transactions.forEach { tx ->
-        val date = runCatching { LocalDate.parse(tx.s("occurred_on")) }.getOrNull() ?: return@forEach
-        if (date > today) return@forEach
-        val amount = tx.d("amount")
-        if (tx.s("type") == "transfer") {
-            if (tx.s("account_id") in data.accounts.map { it.s("id") }) balance -= 0.0
-            balance += 0.0
-            // Transfers cancel in the total balance. Account cards calculate them separately below.
-        } else if (tx.s("type") == "income") balance += amount else balance -= amount
+    val balances = data.accounts.associate { account ->
+        val id = account.s("id")
+        id to (account.d("opening_balance") + data.transactions.filter { it.s("occurred_on") <= today.toString() }.sumOf { tx -> when {
+            tx.s("type") == "transfer" && tx.s("account_id") == id -> -tx.d("amount")
+            tx.s("type") == "transfer" && tx.s("to_account_id") == id -> tx.d("amount")
+            tx.s("account_id") == id && tx.s("type") == "income" -> tx.d("amount")
+            tx.s("account_id") == id && tx.s("type") == "expense" -> -tx.d("amount")
+            else -> 0.0
+        } })
     }
+    val noAccountBalances = data.transactions.filter { it.s("account_id").isBlank() && it.s("type") != "transfer" && it.s("occurred_on") <= today.toString() }
+        .groupBy { it.s("currency", "EUR") }.mapValues { (_, rows) -> rows.sumOf { if (it.s("type") == "income") it.d("amount") else -it.d("amount") } }
+    val balanceParts = data.accounts.map { account -> convertAmount(balances[account.s("id")] ?: 0.0, account.s("currency", "EUR"), displayCurrency, quote) } +
+        noAccountBalances.map { (currency, amount) -> convertAmount(amount, currency, displayCurrency, quote) }
+    val balance = if (balanceParts.any { it == null }) null else balanceParts.filterNotNull().sum()
     val due = mutableListOf<Due>()
     data.transactions.forEach { tx ->
         val date = runCatching { LocalDate.parse(tx.s("occurred_on")) }.getOrNull() ?: return@forEach
-        if (date > today && tx.s("type") != "transfer") due += Due(date, tx.d("amount"), tx.s("type") == "income", tx.s("recurring_rule_id").ifBlank { null })
+        if (date > today && tx.s("type") != "transfer") due += Due(date, tx.d("amount"), currencyForAccount(data, tx.s("account_id").ifBlank { null }, tx.s("currency", "EUR")), tx.s("type") == "income", tx.s("recurring_rule_id").ifBlank { null })
     }
     data.recurring.filter { it.b("active") && it.s("type") != "transfer" }.forEach { rule ->
         var date = runCatching { LocalDate.parse(rule.s("next_due")) }.getOrNull() ?: return@forEach
@@ -240,7 +295,7 @@ private fun calculateAllowance(data: FinanceData): Allowance {
             val end = rule.s("end_date")
             if (end.isNotBlank() && date.isAfter(LocalDate.parse(end))) return@repeat
             val exists = data.transactions.any { it.s("recurring_rule_id") == rule.s("id") && it.s("occurred_on") == date.toString() }
-            if (date > today && !exists) due += Due(date, rule.d("amount"), rule.s("type") == "income", rule.s("id"))
+            if (date > today && !exists) due += Due(date, rule.d("amount"), currencyForAccount(data, rule.s("account_id").ifBlank { null }, rule.s("currency", "EUR")), rule.s("type") == "income", rule.s("id"))
             date = when (rule.s("frequency")) {
                 "weekly" -> date.plusWeeks(1)
                 "yearly" -> date.plusYears(1)
@@ -249,20 +304,21 @@ private fun calculateAllowance(data: FinanceData): Allowance {
         }
     }
     val payday = due.filter { it.income }.minByOrNull { it.date }
-    val reserved = payday?.let { due.filter { item -> !item.income && item.date <= it.date }.sumOf { item -> item.amount } } ?: 0.0
-    return Allowance(balance, payday?.let { balance - reserved }, payday?.date?.toString(), reserved)
+    val reservedParts = payday?.let { next -> due.filter { item -> !item.income && item.date <= next.date }.map { item -> convertAmount(item.amount, item.currency, displayCurrency, quote) } }.orEmpty()
+    val reserved = if (reservedParts.any { it == null }) null else reservedParts.filterNotNull().sum()
+    return Allowance(balance, if (balance == null || reserved == null || payday == null) null else balance - reserved, payday?.date?.toString(), reserved)
 }
 
 @Composable
-private fun Dashboard(data: FinanceData, allowance: Allowance, modifier: Modifier, onOpen: (String) -> Unit, onRefresh: () -> Unit) {
+private fun Dashboard(data: FinanceData, allowance: Allowance, displayCurrency: String, hasUnavailableFx: Boolean, modifier: Modifier, onOpen: (String) -> Unit, onRefresh: () -> Unit) {
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF17362F)), shape = RoundedCornerShape(24.dp)) {
                 Column(Modifier.fillMaxWidth().padding(22.dp)) {
                     Text("PUOI SPENDERE", color = Mint, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
-                    Spacer(Modifier.height(10.dp)); Text(allowance.available?.let(::money) ?: "—", fontSize = 38.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(8.dp)); Text(if (allowance.payday != null) "Dopo aver riservato ${money(allowance.reserved)} alle uscite, fino al prossimo stipendio del ${formatDate(allowance.payday)}." else "Aggiungi una ricorrenza di entrata per stimare quanto resta fino al prossimo stipendio.", color = Color(0xFFD4E4D9), fontSize = 14.sp)
-                    Spacer(Modifier.height(14.dp)); HorizontalDivider(color = Mint.copy(alpha = .18f)); Spacer(Modifier.height(12.dp)); Text("Saldo totale: ${money(allowance.balance)}", color = Color(0xFFD4E4D9), fontSize = 13.sp)
+                    Spacer(Modifier.height(10.dp)); Text(allowance.available?.let { money(it, displayCurrency) } ?: "—", fontSize = 38.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(8.dp)); Text(if (hasUnavailableFx) "Riepilogo sospeso: manca il cambio online per convertire tutte le valute." else if (allowance.payday != null && allowance.reserved != null) "Dopo aver riservato ${money(allowance.reserved, displayCurrency)} alle uscite, fino al prossimo stipendio del ${formatDate(allowance.payday)}." else "Aggiungi una ricorrenza di entrata per stimare quanto resta fino al prossimo stipendio.", color = Color(0xFFD4E4D9), fontSize = 14.sp)
+                    Spacer(Modifier.height(14.dp)); HorizontalDivider(color = Mint.copy(alpha = .18f)); Spacer(Modifier.height(12.dp)); Text("Saldo totale: ${allowance.balance?.let { money(it, displayCurrency) } ?: "—"}", color = Color(0xFFD4E4D9), fontSize = 13.sp)
                 }
             }
         }
@@ -277,7 +333,7 @@ private fun Dashboard(data: FinanceData, allowance: Allowance, modifier: Modifie
             }
         }
         item { Text("Attività recente", fontSize = 18.sp, fontWeight = FontWeight.SemiBold) }
-        items(data.transactions.take(5), key = { it.s("id") }) { TransactionRow(it) }
+        items(data.transactions.take(5), key = { it.s("id") }) { TransactionRow(it, data) }
         item { OutlinedButton(onClick = onRefresh, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Sync, null); Spacer(Modifier.width(8.dp)); Text("Aggiorna dati") } }
     }
 }
@@ -286,17 +342,17 @@ private fun Dashboard(data: FinanceData, allowance: Allowance, modifier: Modifie
 
 @Composable private fun MovementList(data: FinanceData, modifier: Modifier, onEdit: (JsonObject) -> Unit, onDelete: (JsonObject) -> Unit) {
     if (data.transactions.isEmpty()) EmptyState("Nessun movimento", "Aggiungi entrate e uscite con il pulsante +.", modifier)
-    else LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) { items(data.transactions, key = { it.s("id") }) { TransactionRow(it, onEdit = { onEdit(it) }, onDelete = { onDelete(it) }) } }
+    else LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) { items(data.transactions, key = { it.s("id") }) { TransactionRow(it, data, onEdit = { onEdit(it) }, onDelete = { onDelete(it) }) } }
 }
 
-@Composable private fun TransactionRow(tx: JsonObject, onEdit: (() -> Unit)? = null, onDelete: (() -> Unit)? = null) {
+@Composable private fun TransactionRow(tx: JsonObject, data: FinanceData, onEdit: (() -> Unit)? = null, onDelete: (() -> Unit)? = null) {
     val income = tx.s("type") == "income"; val transfer = tx.s("type") == "transfer"
     val tint = if (income) Mint else if (transfer) Muted else Color(0xFFFF8288)
     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(17.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(if (income) Icons.Default.ArrowDownward else if (transfer) Icons.Default.SwapHoriz else Icons.Default.ArrowUpward, null, tint = tint, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(13.dp)); Column(Modifier.weight(1f)) { Text(tx.s("description", "Movimento"), fontWeight = FontWeight.SemiBold); Text("${formatDate(tx.s("occurred_on"))} · ${tx.s("category", "Senza categoria")}", color = Muted, fontSize = 12.sp) }
-            Text((if (income) "+" else if (transfer) "↔ " else "−") + money(tx.d("amount")), color = tint, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text((if (income) "+" else if (transfer) "↔ " else "−") + money(tx.d("amount"), currencyForAccount(data, tx.s("account_id").ifBlank { null }, tx.s("currency", "EUR"))), color = tint, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             if (onEdit != null) IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, "Modifica movimento", tint = Muted) }
             if (onDelete != null) IconButton(onClick = onDelete) { Icon(Icons.Default.DeleteOutline, "Elimina movimento", tint = Color(0xFFFF8288)) }
         }
@@ -316,22 +372,22 @@ private fun Dashboard(data: FinanceData, allowance: Allowance, modifier: Modifie
                     else -> 0.0
                 }
             }
-            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(19.dp)) { Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.AccountBalanceWallet, null, tint = Mint); Spacer(Modifier.width(10.dp)); Column(Modifier.weight(1f)) { Text(account.s("name"), fontWeight = FontWeight.SemiBold); Text("Saldo iniziale ${money(account.d("opening_balance"))}", color = Muted, fontSize = 12.sp) }; Text(money(total), fontWeight = FontWeight.Bold); IconButton(onClick = { onEdit(account) }) { Icon(Icons.Default.Edit, "Modifica conto", tint = Muted) }; IconButton(onClick = { onDelete(account) }) { Icon(Icons.Default.DeleteOutline, "Elimina conto", tint = Color(0xFFFF8288)) } } }
+            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(19.dp)) { Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.AccountBalanceWallet, null, tint = Mint); Spacer(Modifier.width(10.dp)); Column(Modifier.weight(1f)) { Text(account.s("name") + " · " + account.s("currency", "EUR"), fontWeight = FontWeight.SemiBold); Text("Saldo iniziale ${money(account.d("opening_balance"), account.s("currency", "EUR"))}", color = Muted, fontSize = 12.sp) }; Text(money(total, account.s("currency", "EUR")), fontWeight = FontWeight.Bold); IconButton(onClick = { onEdit(account) }) { Icon(Icons.Default.Edit, "Modifica conto", tint = Muted) }; IconButton(onClick = { onDelete(account) }) { Icon(Icons.Default.DeleteOutline, "Elimina conto", tint = Color(0xFFFF8288)) } } }
         }
     }
 }
 
-@Composable private fun OtherPages(page: String, data: FinanceData, modifier: Modifier, onPage: (String) -> Unit, onAddSaving: (JsonObject) -> Unit, onEdit: (String, JsonObject) -> Unit, onDelete: (String, JsonObject) -> Unit) {
+@Composable private fun OtherPages(page: String, data: FinanceData, displayCurrency: String, quote: FxQuote?, hasUnavailableFx: Boolean, modifier: Modifier, onPage: (String) -> Unit, onAddSaving: (JsonObject) -> Unit, onEdit: (String, JsonObject) -> Unit, onDelete: (String, JsonObject) -> Unit) {
     val pages = listOf("Ricorrenze", "Obiettivi", "Report", "Scadenze", "Categorie")
     if (page == "Altro" || page !in pages) {
         LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { items(pages) { label -> Card(onClick = { onPage(label) }, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) { Row(Modifier.fillMaxWidth().padding(18.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text(label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold); Icon(Icons.Default.ChevronRight, null, tint = Mint) } } } }
         return
     }
     when (page) {
-        "Ricorrenze" -> if (data.recurring.isEmpty()) EmptyState("Nessuna ricorrenza", "Aggiungi stipendio e pagamenti mensili.", modifier) else LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { items(data.recurring, key = { it.s("id") }) { r -> SimpleRow(r.s("description"), "${formatDate(r.s("next_due"))} · ${r.s("frequency")}", money(r.d("amount")), r.s("type") == "income", onEdit = { onEdit("recurring_rules", r) }, onDelete = { onDelete("recurring_rules", r) }) } }
-        "Obiettivi" -> if (data.goals.isEmpty()) EmptyState("Nessun obiettivo", "Crea un traguardo e segui i tuoi risparmi.", modifier) else LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { items(data.goals, key = { it.s("id") }) { g -> val progress = (g.d("current_amount") / g.d("target_amount").coerceAtLeast(.01)).coerceIn(0.0, 1.0); Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) { Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(g.s("name"), fontWeight = FontWeight.SemiBold); Text("${(progress * 100).toInt()}%", color = Mint) }; LinearProgressIndicator({ progress.toFloat() }, Modifier.fillMaxWidth(), color = Mint, trackColor = Hairline); Text("${money(g.d("current_amount"))} di ${money(g.d("target_amount"))}", color = Muted, fontSize = 13.sp); Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { TextButton(onClick = { onAddSaving(g) }) { Icon(Icons.Default.Add, null, tint = Mint); Spacer(Modifier.width(6.dp)); Text("Aggiungi risparmio", color = Mint) }; RecordActions(onEdit = { onEdit("savings_goals", g) }, onDelete = { onDelete("savings_goals", g) }) } } } } }
-        "Report" -> ReportScreen(data, modifier)
-        "Scadenze" -> { val rows = data.recurring.filter { it.b("active") }.sortedBy { it.s("next_due") }; if (rows.isEmpty()) EmptyState("Nessuna scadenza", "Le prossime scadenze appariranno qui.", modifier) else LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { items(rows, key = { it.s("id") }) { r -> SimpleRow(r.s("description"), formatDate(r.s("next_due")), money(r.d("amount")), r.s("type") == "income", onEdit = { onEdit("recurring_rules", r) }, onDelete = { onDelete("recurring_rules", r) }) } } }
+        "Ricorrenze" -> if (data.recurring.isEmpty()) EmptyState("Nessuna ricorrenza", "Aggiungi stipendio e pagamenti mensili.", modifier) else LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { items(data.recurring, key = { it.s("id") }) { r -> SimpleRow(r.s("description"), "${formatDate(r.s("next_due"))} · ${r.s("frequency")}", money(r.d("amount"), currencyForAccount(data, r.s("account_id").ifBlank { null }, r.s("currency", "EUR"))), r.s("type") == "income", onEdit = { onEdit("recurring_rules", r) }, onDelete = { onDelete("recurring_rules", r) }) } }
+        "Obiettivi" -> if (data.goals.isEmpty()) EmptyState("Nessun obiettivo", "Crea un traguardo e segui i tuoi risparmi.", modifier) else LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { items(data.goals, key = { it.s("id") }) { g -> val progress = (g.d("current_amount") / g.d("target_amount").coerceAtLeast(.01)).coerceIn(0.0, 1.0); val goalCurrency = g.s("currency", "EUR"); Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) { Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(g.s("name"), fontWeight = FontWeight.SemiBold); Text("${(progress * 100).toInt()}%", color = Mint) }; LinearProgressIndicator({ progress.toFloat() }, Modifier.fillMaxWidth(), color = Mint, trackColor = Hairline); Text("${money(g.d("current_amount"), goalCurrency)} di ${money(g.d("target_amount"), goalCurrency)}", color = Muted, fontSize = 13.sp); Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { TextButton(onClick = { onAddSaving(g) }) { Icon(Icons.Default.Add, null, tint = Mint); Spacer(Modifier.width(6.dp)); Text("Aggiungi risparmio", color = Mint) }; RecordActions(onEdit = { onEdit("savings_goals", g) }, onDelete = { onDelete("savings_goals", g) }) } } } } }
+        "Report" -> ReportScreen(data, displayCurrency, quote, modifier)
+        "Scadenze" -> { val rows = data.recurring.filter { it.b("active") }.sortedBy { it.s("next_due") }; if (rows.isEmpty()) EmptyState("Nessuna scadenza", "Le prossime scadenze appariranno qui.", modifier) else LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { items(rows, key = { it.s("id") }) { r -> SimpleRow(r.s("description"), formatDate(r.s("next_due")), money(r.d("amount"), currencyForAccount(data, r.s("account_id").ifBlank { null }, r.s("currency", "EUR"))), r.s("type") == "income", onEdit = { onEdit("recurring_rules", r) }, onDelete = { onDelete("recurring_rules", r) }) } } }
         "Categorie" -> if (data.categories.isEmpty()) EmptyState("Nessuna categoria", "Aggiungi categorie per organizzare i movimenti.", modifier) else LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) { items(data.categories, key = { it.s("id") }) { c -> SimpleRow(c.s("name"), c.s("kind"), "", false, onEdit = { onEdit("categories", c) }, onDelete = { onDelete("categories", c) }) } }
     }
 }
@@ -340,17 +396,21 @@ private fun Dashboard(data: FinanceData, allowance: Allowance, modifier: Modifie
 
 @Composable private fun RecordActions(onEdit: () -> Unit, onDelete: () -> Unit) { Row { IconButton(onClick = onEdit, modifier = Modifier.size(40.dp)) { Icon(Icons.Default.Edit, "Modifica", tint = Muted, modifier = Modifier.size(19.dp)) }; IconButton(onClick = onDelete, modifier = Modifier.size(40.dp)) { Icon(Icons.Default.DeleteOutline, "Elimina", tint = Color(0xFFFF8288), modifier = Modifier.size(19.dp)) } } }
 
-@Composable private fun ReportScreen(data: FinanceData, modifier: Modifier) {
+@Composable private fun ReportScreen(data: FinanceData, displayCurrency: String, quote: FxQuote?, modifier: Modifier) {
     val month = LocalDate.now().toString().take(7)
     val rows = data.transactions.filter { it.s("occurred_on").startsWith(month) }
-    val income = rows.filter { it.s("type") == "income" }.sumOf { it.d("amount") }
-    val expense = rows.filter { it.s("type") == "expense" }.sumOf { it.d("amount") }
+    fun converted(row: JsonObject): Double? = convertAmount(row.d("amount"), currencyForAccount(data, row.s("account_id").ifBlank { null }, row.s("currency", "EUR")), displayCurrency, quote)
+    val incomeValues = rows.filter { it.s("type") == "income" }.map { converted(it) }
+    val expenseValues = rows.filter { it.s("type") == "expense" }.map { converted(it) }
+    val income = incomeValues.filterNotNull().sum()
+    val expense = expenseValues.filterNotNull().sum()
+    val reportSuspended = incomeValues.any { it == null } || expenseValues.any { it == null }
     LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Text("Riepilogo $month", color = Muted) }
-        item { Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { MetricCard("Entrate", money(income), Modifier.weight(1f)); MetricCard("Uscite", money(expense), Modifier.weight(1f)) } }
-        item { MetricCard("Differenza", money(income - expense), Modifier.fillMaxWidth()) }
+        item { if (reportSuspended) Text("Cambio non disponibile: report sospeso per evitare totali incompleti.", color = Color(0xFFFFA0A5)) else Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { MetricCard("Entrate", money(income, displayCurrency), Modifier.weight(1f)); MetricCard("Uscite", money(expense, displayCurrency), Modifier.weight(1f)) } }
+        if (!reportSuspended) item { MetricCard("Differenza", money(income - expense, displayCurrency), Modifier.fillMaxWidth()) }
         item { Text("Uscite per categoria", fontSize = 18.sp, fontWeight = FontWeight.SemiBold) }
-        items(rows.filter { it.s("type") == "expense" }.groupBy { it.s("category", "Senza categoria") }.map { it.key to it.value.sumOf { tx -> tx.d("amount") } }.sortedByDescending { it.second }) { (category, amount) -> SimpleRow(category, "Questo mese", money(amount), false) }
+        if (!reportSuspended) items(rows.filter { it.s("type") == "expense" }.groupBy { it.s("category", "Senza categoria") }.map { (category, txs) -> category to txs.sumOf { converted(it) ?: 0.0 } }.sortedByDescending { it.second }) { (category, amount) -> SimpleRow(category, "Questo mese", money(amount, displayCurrency), false) }
     }
 }
 
@@ -382,6 +442,7 @@ private fun EntryDialog(type: String, data: FinanceData, initial: JsonObject?, o
     var category by remember(itemId) { mutableStateOf(initial?.s("category").orEmpty()) }
     var frequency by remember(itemId) { mutableStateOf(initial?.s("frequency").takeUnless { it.isNullOrBlank() } ?: "monthly") }
     var account by remember(itemId) { mutableStateOf(initial?.s("account_id").takeUnless { it.isNullOrBlank() } ?: data.accounts.firstOrNull()?.s("id").orEmpty()) }
+    var currency by remember(itemId) { mutableStateOf(initial?.s("currency", "EUR") ?: "EUR") }
     var destinationAccount by remember(itemId) { mutableStateOf(initial?.s("to_account_id").takeUnless { it.isNullOrBlank() } ?: data.accounts.firstOrNull { it.s("id") != account }?.s("id").orEmpty()) }
     var goalCurrent by remember(itemId) { mutableStateOf(initial?.d("current_amount")?.toString() ?: "0") }
     var notes by remember(itemId) { mutableStateOf(initial?.s("notes").orEmpty()) }
@@ -398,7 +459,9 @@ private fun EntryDialog(type: String, data: FinanceData, initial: JsonObject?, o
                 if (type == "Obiettivi") item { OutlinedTextField(goalCurrent, { goalCurrent = it }, Modifier.fillMaxWidth(), label = { Text("Risparmi già accantonati") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true) }
                 if (type == "Movimenti" || type == "Ricorrenze") item { Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { listOf("expense" to "Uscita", "income" to "Entrata", "transfer" to "Giroconto").filter { it.first != "transfer" || data.accounts.size > 1 }.forEach { (value, label) -> FilterChip(selected = kind == value, onClick = { kind = value }, label = { Text(label, fontSize = 11.sp) }) } } }
                 if ((type == "Movimenti" || type == "Ricorrenze") && kind != "transfer") item { ExposedDropdownMenuBox(expanded = categoryOpen, onExpandedChange = { categoryOpen = it }) { OutlinedTextField(category, { category = it }, Modifier.menuAnchor().fillMaxWidth(), label = { Text("Categoria (facoltativa)") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(categoryOpen) }); ExposedDropdownMenu(categoryOpen, { categoryOpen = false }) { data.categories.filter { it.s("kind") in listOf(kind, "both") }.forEach { c -> DropdownMenuItem(text = { Text(c.s("name")) }, onClick = { category = c.s("name"); categoryOpen = false }) } } } }
-                if ((type == "Movimenti" || type == "Ricorrenze" || type == "Conti") && data.accounts.isNotEmpty()) item { var expanded by remember { mutableStateOf(false) }; ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) { OutlinedTextField(data.accounts.firstOrNull { it.s("id") == account }?.s("name") ?: "Scegli conto", {}, Modifier.menuAnchor().fillMaxWidth(), label = { Text("Conto") }, readOnly = true); ExposedDropdownMenu(expanded, { expanded = false }) { data.accounts.forEach { a -> DropdownMenuItem(text = { Text(a.s("name")) }, onClick = { account = a.s("id"); if (destinationAccount == account) destinationAccount = data.accounts.firstOrNull { it.s("id") != account }?.s("id").orEmpty(); expanded = false }) } } } }
+                if ((type == "Movimenti" || type == "Ricorrenze") && data.accounts.isNotEmpty()) item { var expanded by remember { mutableStateOf(false) }; ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) { OutlinedTextField(data.accounts.firstOrNull { it.s("id") == account }?.s("name") ?: "Nessun conto", {}, Modifier.menuAnchor().fillMaxWidth(), label = { Text("Conto") }, readOnly = true); ExposedDropdownMenu(expanded, { expanded = false }) { if (kind != "transfer") DropdownMenuItem(text = { Text("Nessun conto") }, onClick = { account = ""; expanded = false }); data.accounts.forEach { a -> DropdownMenuItem(text = { Text("${a.s("name")} · ${a.s("currency", "EUR")}") }, onClick = { account = a.s("id"); if (destinationAccount == account) destinationAccount = data.accounts.firstOrNull { it.s("id") != account }?.s("id").orEmpty(); expanded = false }) } } } }
+                if (type == "Conti") item { if (itemId == null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { Text("Valuta", color = Muted); listOf("EUR", "USD").forEach { code -> FilterChip(selected = currency == code, onClick = { currency = code }, label = { Text(code) }) } } else Text("Valuta conto: ${initial?.s("currency", "EUR") ?: "EUR"} (non modificabile per proteggere gli importi storici)", color = Muted, fontSize = 12.sp) }
+                if ((type == "Movimenti" || type == "Ricorrenze") && account.isBlank() && kind != "transfer" || type == "Obiettivi") item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { Text("Valuta", color = Muted); listOf("EUR", "USD").forEach { code -> FilterChip(selected = currency == code, onClick = { currency = code }, label = { Text(code) }) } } }
                 if ((type == "Movimenti" || type == "Ricorrenze") && kind == "transfer" && data.accounts.size > 1) item { var expanded by remember { mutableStateOf(false) }; ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) { OutlinedTextField(data.accounts.firstOrNull { it.s("id") == destinationAccount }?.s("name") ?: "Scegli il conto di destinazione", {}, Modifier.menuAnchor().fillMaxWidth(), label = { Text("Verso il conto") }, readOnly = true); ExposedDropdownMenu(expanded, { expanded = false }) { data.accounts.filter { it.s("id") != account }.forEach { a -> DropdownMenuItem(text = { Text(a.s("name")) }, onClick = { destinationAccount = a.s("id"); expanded = false }) } } } }
                 if (type == "Movimenti" || type == "Ricorrenze") item { OutlinedTextField(date, { date = it }, Modifier.fillMaxWidth(), label = { Text(if (type == "Movimenti") "Data (AAAA-MM-GG)" else "Prossima scadenza (AAAA-MM-GG)") }, singleLine = true) }
                 if (type == "Ricorrenze") item { Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("weekly" to "Settimanale", "monthly" to "Mensile", "yearly" to "Annuale").forEach { (value, label) -> FilterChip(selected = frequency == value, onClick = { frequency = value }, label = { Text(label, fontSize = 11.sp) }) } } }
@@ -419,12 +482,14 @@ private fun EntryDialog(type: String, data: FinanceData, initial: JsonObject?, o
         if (type == "Ricorrenze" && endDate.isNotBlank() && runCatching { LocalDate.parse(endDate) }.isFailure) { inputError = "La data di fine deve essere nel formato AAAA-MM-GG."; return@TextButton }
         if (type == "Obiettivi" && targetDate.isNotBlank() && runCatching { LocalDate.parse(targetDate) }.isFailure) { inputError = "La data obiettivo deve essere nel formato AAAA-MM-GG."; return@TextButton }
         if ((type == "Movimenti" || type == "Ricorrenze" || type == "Obiettivi") && (value == null || value <= 0)) { inputError = "Inserisci un importo maggiore di zero."; return@TextButton }
-        if (kind == "transfer" && (account.isBlank() || destinationAccount.isBlank() || account == destinationAccount)) { inputError = "Scegli due conti diversi per il giroconto."; return@TextButton }
+                if (kind == "transfer" && (account.isBlank() || destinationAccount.isBlank() || account == destinationAccount)) { inputError = "Scegli due conti diversi per il giroconto."; return@TextButton }
+                if (kind == "transfer" && currencyForAccount(data, account, currency) != currencyForAccount(data, destinationAccount, currency)) { inputError = "I due conti devono avere la stessa valuta per il giroconto."; return@TextButton }
+                val entryCurrency = if (account.isBlank()) currency else currencyForAccount(data, account, currency)
         val payload = when (fields) {
-            "accounts" -> json("name" to name.trim(), "opening_balance" to (value ?: 0.0), "notes" to notes.trim(), "currency" to (initial?.s("currency", "EUR") ?: "EUR"))
-            "transactions" -> json("description" to name.trim(), "amount" to value, "type" to kind, "occurred_on" to date, "category" to category.ifBlank { null }.takeIf { kind != "transfer" }, "category_id" to data.categories.firstOrNull { it.s("name").equals(category, true) }?.s("id").takeIf { kind != "transfer" }, "account_id" to account.ifBlank { null }, "to_account_id" to if (kind == "transfer") destinationAccount else null, "notes" to notes.trim())
-            "recurring_rules" -> json("description" to name.trim(), "amount" to value, "type" to kind, "category" to category.ifBlank { null }.takeIf { kind != "transfer" }, "account_id" to account.ifBlank { null }, "to_account_id" to if (kind == "transfer") destinationAccount else null, "frequency" to frequency, "next_due" to date, "active" to active, "day_of_month" to (parsedDate?.dayOfMonth ?: 1), "start_date" to initial?.s("start_date").orEmpty().ifBlank { date }.takeIf { it.isNotBlank() }, "end_date" to endDate.ifBlank { null }, "notes" to notes.trim())
-            "savings_goals" -> json("name" to name.trim(), "target_amount" to value, "current_amount" to (goalCurrent.replace(',', '.').toDoubleOrNull() ?: 0.0), "target_date" to targetDate.ifBlank { null }, "notes" to notes.trim())
+            "accounts" -> json("name" to name.trim(), "opening_balance" to (value ?: 0.0), "notes" to notes.trim(), "currency" to (initial?.s("currency", "EUR") ?: currency))
+            "transactions" -> json("description" to name.trim(), "amount" to value, "type" to kind, "currency" to entryCurrency, "occurred_on" to date, "category" to category.ifBlank { null }.takeIf { kind != "transfer" }, "category_id" to data.categories.firstOrNull { it.s("name").equals(category, true) }?.s("id").takeIf { kind != "transfer" }, "account_id" to account.ifBlank { null }, "to_account_id" to if (kind == "transfer") destinationAccount else null, "notes" to notes.trim())
+            "recurring_rules" -> json("description" to name.trim(), "amount" to value, "type" to kind, "currency" to entryCurrency, "category" to category.ifBlank { null }.takeIf { kind != "transfer" }, "account_id" to account.ifBlank { null }, "to_account_id" to if (kind == "transfer") destinationAccount else null, "frequency" to frequency, "next_due" to date, "active" to active, "day_of_month" to (parsedDate?.dayOfMonth ?: 1), "start_date" to initial?.s("start_date").orEmpty().ifBlank { date }.takeIf { it.isNotBlank() }, "end_date" to endDate.ifBlank { null }, "notes" to notes.trim())
+            "savings_goals" -> json("name" to name.trim(), "currency" to currency, "target_amount" to value, "current_amount" to (goalCurrent.replace(',', '.').toDoubleOrNull() ?: 0.0), "target_date" to targetDate.ifBlank { null }, "notes" to notes.trim())
             else -> json("name" to name.trim(), "kind" to kind, "color" to (initial?.s("color", "#9aa7b8") ?: "#9aa7b8"))
         }
         onSave(fields, itemId, payload)
