@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 494)
-Total output lines: 48
-
 export type Currency = 'EUR' | 'USD'
 
 export type CurrencyRate = {
@@ -25,7 +22,14 @@ export function readCachedRate(): CurrencyRate | null {
 }
 
 export async function fetchLatestRate(): Promise<CurrencyRate> {
-  const response = await fetch('https://api.frankfurter.dev/v2/rates?base=EUR&quotes…94 tokens truncated…| !Number.isFinite(row.rate) || Number(row.rate) <= 0) {
+  const response = await fetch('https://api.frankfurter.dev/v2/rates?base=EUR&quotes=USD', {
+    headers: { Accept: 'application/json' },
+    cache: 'no-store'
+  })
+  if (!response.ok) throw new Error('Il cambio non è disponibile al momento.')
+  const rows = await response.json() as Array<{ date?: string; base?: string; quote?: string; rate?: number }>
+  const row = rows.find(item => item.base === 'EUR' && item.quote === 'USD')
+  if (!row || !row.date || !Number.isFinite(row.rate) || Number(row.rate) <= 0) {
     throw new Error('La risposta del servizio cambi non è valida.')
   }
   const rate = { date: row.date, eurToUsd: Number(row.rate) }
