@@ -201,6 +201,12 @@ class SupabaseRepository(context: Context) {
         call("/rest/v1/$table?id=eq.$id", "PATCH", validSession(session).accessToken, values, mapOf("Prefer" to "return=minimal"))
     }
 
+    suspend fun updateCurrentMonthRecurringMovement(session: CloudSession, recurringId: String, values: JsonObject) {
+        val monthStart = LocalDate.now().withDayOfMonth(1)
+        val monthAfter = monthStart.plusMonths(1)
+        call("/rest/v1/transactions?recurring_rule_id=eq.$recurringId&occurred_on=gte.$monthStart&occurred_on=lt.$monthAfter", "PATCH", validSession(session).accessToken, values, mapOf("Prefer" to "return=minimal"))
+    }
+
     suspend fun delete(session: CloudSession, table: String, id: String) {
         call("/rest/v1/$table?id=eq.$id", "DELETE", validSession(session).accessToken)
     }

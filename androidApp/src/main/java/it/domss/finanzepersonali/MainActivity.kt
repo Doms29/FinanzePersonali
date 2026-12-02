@@ -68,6 +68,8 @@ private fun FinanceApp(repo: SupabaseRepository) {
         var signup by remember { mutableStateOf(false) }
         var page by remember { mutableStateOf("Panoramica") }
         var form by remember { mutableStateOf<String?>(null) }
+        var editingRecord by remember { mutableStateOf<JsonObject?>(null) }
+        var pendingDelete by remember { mutableStateOf<DeleteTarget?>(null) }
         var savingGoal by remember { mutableStateOf<JsonObject?>(null) }
         var savingAmount by remember { mutableStateOf("") }
 
@@ -91,7 +93,11 @@ private fun FinanceApp(repo: SupabaseRepository) {
 
         Surface(Modifier.fillMaxSize(), color = Ink) {
             if (session == null) {
-                LoginScreen(email, { email = it }, password, { password = it }, signup, { signup = it }, error, banner, loading) {
+                LoginScreen(email, { email = it }, password, { password = it }, signup, { signup = it }, error, banner, loading, onForgot = {
+                    error = ""; banner = ""
+                    if (email.isBlank()) { error = "Inserisci prima il tuo indirizzo email." }
+                    else scope.launch { loading = true; runCatching { repo.requestPasswordReset(email) }.onSuccess { banner = "Se l’indirizzo è registrato, riceverai un’email per reimpostare la password." }.onFailure { error = it.message ?: "Impossibile inviare l’email." }; loading = false }
+                }) {
                     error = ""; banner = ""; loading = true
                     scope.launch {
                         runCatching { if (signup) repo.signUp(email, password).also { banner = it } else repo.login(email, password) }
@@ -109,7 +115,7 @@ private fun FinanceApp(repo: SupabaseRepository) {
                             NavigationBarItem(selected = page == label || (page != "Panoramica" && page != "Movimenti" && page != "Conti" && label == "Altro"), onClick = { page = label; error = "" }, icon = { Icon(icon, null) }, label = { Text(label, fontSize = 11.sp) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Mint, selectedTextColor = Mint, indicatorColor = Mint.copy(alpha = .14f), unselectedIconColor = Muted, unselectedTextColor = Muted))
                         }
                     } },
-                    floatingActionButton = { if (page in listOf("Movimenti", "Conti", "Ricorrenze", "Obiettivi", "Categorie")) FloatingActionButton(onClick = { form = page }, containerColor = Mint, contentColor = Ink) { Icon(Icons.Default.Add, "Aggiungi") } }
+                    floatingActionButton = { if (page in listOf("Movimenti", "Conti", "Ricorrenze", "Obiettivi", "Categorie")) FloatingActionButton(onClick = { editingRecord = null; form = page }, containerColor = Mint, contentColor = Ink) { Icon(Icons.Default.Add, "Aggiungi") } }
                 ) { pad ->
                     Column(Modifier.fillMaxSize().padding(pad)) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 13.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -123,20 +129,47 @@ private fun FinanceApp(repo: SupabaseRepository) {
                         if (banner.isNotBlank()) NoticeCard(banner, false) { banner = "" }
                         when (page) {
                             "Panoramica" -> Dashboard(data, computed, Modifier.weight(1f), onOpen = { page = it }, onRefresh = { refresh() })
-                            "Movimenti" -> MovementList(data, Modifier.weight(1f))
-                            "Conti" -> AccountList(data, Modifier.weight(1f))
-                            else -> OtherPages(page, data, Modifier.weight(1f), onPage = { page = it }, onAddSaving = { savingGoal = it; savingAmount = "" })
+                            "Movimenti" -> MovementList(data, Modifier.weight(1f), onEdit = { editingRecord = it; form = "Movimenti" }, onDelete = { pendingDelete = DeleteTarget("transactions", it) })
+                            "Conti" -> AccountList(data, Modifier.weight(1f), onEdit = { editingRecord = it; form = "Conti" }, onDelete = { pendingDelete = DeleteTarget("accounts", it) })
+                            else -> OtherPages(page, data, Modifier.weight(1f), onPage = { page = it }, onAddSaving = { savingGoal = it; savingAmount = "" }, onEdit = { table, item -> editingRecord = item; form = when (table) { "recurring_rules" -> "Ricorrenze"; "savings_goals" -> "Obiettivi"; else -> "Categorie" } }, onDelete = { table, item -> pendingDelete = DeleteTarget(table, item) })
                         }
                     }
                 }
-                if (form != null) EntryDialog(form!!, data, onDismiss = { form = null }, onSave = { table, values ->
+                if (form != null) EntryDialog(form!!, data, editingRecord, onDismiss = { form = null; editingRecord = null }, onSave = { table, id, values ->
                     val active = session ?: return@EntryDialog
                     scope.launch {
                         loading = true
-                        runCatching { repo.insert(active, table, values); repo.load(active) }
-                            .onSuccess { data = it; banner = "Salvato e sincronizzato."; form = null }
+                        runCatching {
+                            if (id == null) repo.insert(active, table, values)
+                            else {
+                                repo.update(active, table, id, values)
+                                if (table == "recurring_rules") {
+                                    val movementType = values.s("type")
+                                    val categoryName = values.s("category").ifBlank { null }.takeIf { movementType != "transfer" }
+                                    val categoryId = data.categories.firstOrNull { it.s("name").equals(categoryName, true) && it.s("kind") in listOf(movementType, "both") }?.s("id")
+                                    repo.updateCurrentMonthRecurringMovement(active, id, json("description" to values.s("description"), "amount" to values.d("amount"), "type" to movementType, "category" to categoryName, "category_id" to categoryId, "account_id" to values.s("account_id").ifBlank { null }, "to_account_id" to values.s("to_account_id").ifBlank { null }))
+                                }
+                            }
+                            repo.load(active)
+                        }
+                            .onSuccess { data = it; banner = if (id == null) "Salvato e sincronizzato." else "Modifiche salvate."; form = null; editingRecord = null }
                             .onFailure { error = it.message ?: "Salvataggio non riuscito." }
                         loading = false
+                    }
+                })
+                if (pendingDelete != null) DeleteDialog(pendingDelete!!, data, onDismiss = { pendingDelete = null }, onConfirm = { target ->
+                    val id = target.item.s("id")
+                    val blocksAccount = target.table == "accounts" && (data.accounts.size <= 1 || data.transactions.any { it.s("account_id") == id || it.s("to_account_id") == id } || data.recurring.any { it.s("account_id") == id || it.s("to_account_id") == id })
+                    if (blocksAccount) { error = if (data.accounts.size <= 1) "Deve rimanere almeno un conto." else "Questo conto è collegato a movimenti o ricorrenze. Modifica prima i collegamenti."; pendingDelete = null }
+                    else {
+                        val active = session ?: return@DeleteDialog
+                        scope.launch {
+                            loading = true
+                            runCatching { repo.delete(active, target.table, id); repo.load(active) }
+                                .onSuccess { data = it; banner = "Elemento eliminato."; pendingDelete = null }
+                                .onFailure { error = it.message ?: "Eliminazione non riuscita." }
+                            loading = false
+                        }
                     }
                 })
                 if (savingGoal != null) AlertDialog(
@@ -163,7 +196,7 @@ private fun FinanceApp(repo: SupabaseRepository) {
 }
 
 @Composable
-private fun LoginScreen(email: String, onEmail: (String) -> Unit, password: String, onPassword: (String) -> Unit, signup: Boolean, onSignup: (Boolean) -> Unit, error: String, banner: String, busy: Boolean, submit: () -> Unit) {
+private fun LoginScreen(email: String, onEmail: (String) -> Unit, password: String, onPassword: (String) -> Unit, signup: Boolean, onSignup: (Boolean) -> Unit, error: String, banner: String, busy: Boolean, onForgot: () -> Unit, submit: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Ink).imePadding().padding(horizontal = 26.dp), verticalArrangement = Arrangement.Center) {
         Text("FINANZE PERSONALI", color = Mint, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
         Spacer(Modifier.height(12.dp)); Text(if (signup) "Crea il tuo account" else "Bentornato.", fontSize = 34.sp, fontWeight = FontWeight.Bold)
@@ -173,12 +206,14 @@ private fun LoginScreen(email: String, onEmail: (String) -> Unit, password: Stri
         if (error.isNotBlank()) { Spacer(Modifier.height(12.dp)); Text(error, color = Color(0xFFFF7B82)) }
         if (banner.isNotBlank()) { Spacer(Modifier.height(12.dp)); Text(banner, color = Mint) }
         Spacer(Modifier.height(20.dp)); Button(onClick = submit, enabled = !busy && email.isNotBlank() && password.length >= 8, modifier = Modifier.fillMaxWidth().height(54.dp), colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Ink)) { if (busy) CircularProgressIndicator(Modifier.size(22.dp), color = Ink) else Text(if (signup) "Crea account" else "Accedi", fontWeight = FontWeight.Bold) }
+        if (!signup) TextButton(onClick = onForgot, enabled = !busy, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Password dimenticata?", color = Muted) }
         TextButton(onClick = { onSignup(!signup) }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text(if (signup) "Ho già un account" else "Crea un account", color = Muted) }
     }
 }
 
 private data class Allowance(val balance: Double, val available: Double?, val payday: String?, val reserved: Double)
 private data class Due(val date: LocalDate, val amount: Double, val income: Boolean, val recurringId: String? = null)
+private data class DeleteTarget(val table: String, val item: JsonObject)
 
 private fun calculateAllowance(data: FinanceData): Allowance {
     val today = LocalDate.now()
@@ -249,12 +284,12 @@ private fun Dashboard(data: FinanceData, allowance: Allowance, modifier: Modifie
 
 @Composable private fun MetricCard(title: String, value: String, modifier: Modifier) { Card(modifier, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) { Column(Modifier.padding(16.dp)) { Text(title, color = Muted); Spacer(Modifier.height(7.dp)); Text(value, fontSize = 25.sp, fontWeight = FontWeight.Bold) } } }
 
-@Composable private fun MovementList(data: FinanceData, modifier: Modifier) {
+@Composable private fun MovementList(data: FinanceData, modifier: Modifier, onEdit: (JsonObject) -> Unit, onDelete: (JsonObject) -> Unit) {
     if (data.transactions.isEmpty()) EmptyState("Nessun movimento", "Aggiungi entrate e uscite con il pulsante +.", modifier)
-    else LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) { items(data.transactions, key = { it.s("id") }) { TransactionRow(it) } }
+    else LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) { items(data.transactions, key = { it.s("id") }) { TransactionRow(it, onEdit = { onEdit(it) }, onDelete = { onDelete(it) }) } }
 }
 
-@Composable private fun TransactionRow(tx: JsonObject) {
+@Composable private fun TransactionRow(tx: JsonObject, onEdit: (() -> Unit)? = null, onDelete: (() -> Unit)? = null) {
     val income = tx.s("type") == "income"; val transfer = tx.s("type") == "transfer"
     val tint = if (income) Mint else if (transfer) Muted else Color(0xFFFF8288)
     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(17.dp)) {
@@ -262,11 +297,13 @@ private fun Dashboard(data: FinanceData, allowance: Allowance, modifier: Modifie
             Icon(if (income) Icons.Default.ArrowDownward else if (transfer) Icons.Default.SwapHoriz else Icons.Default.ArrowUpward, null, tint = tint, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(13.dp)); Column(Modifier.weight(1f)) { Text(tx.s("description", "Movimento"), fontWeight = FontWeight.SemiBold); Text("${formatDate(tx.s("occurred_on"))} · ${tx.s("category", "Senza categoria")}", color = Muted, fontSize = 12.sp) }
             Text((if (income) "+" else if (transfer) "↔ " else "−") + money(tx.d("amount")), color = tint, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            if (onEdit != null) IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, "Modifica movimento", tint = Muted) }
+            if (onDelete != null) IconButton(onClick = onDelete) { Icon(Icons.Default.DeleteOutline, "Elimina movimento", tint = Color(0xFFFF8288)) }
         }
     }
 }
 
-@Composable private fun AccountList(data: FinanceData, modifier: Modifier) {
+@Composable private fun AccountList(data: FinanceData, modifier: Modifier, onEdit: (JsonObject) -> Unit, onDelete: (JsonObject) -> Unit) {
     if (data.accounts.isEmpty()) { EmptyState("Nessun conto", "Aggiungi i conti che vuoi tenere sotto controllo.", modifier); return }
     LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         items(data.accounts, key = { it.s("id") }) { account ->
@@ -279,27 +316,29 @@ private fun Dashboard(data: FinanceData, allowance: Allowance, modifier: Modifie
                     else -> 0.0
                 }
             }
-            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(19.dp)) { Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.AccountBalanceWallet, null, tint = Mint); Spacer(Modifier.width(14.dp)); Column(Modifier.weight(1f)) { Text(account.s("name"), fontWeight = FontWeight.SemiBold); Text("Saldo iniziale ${money(account.d("opening_balance"))}", color = Muted, fontSize = 12.sp) }; Text(money(total), fontWeight = FontWeight.Bold) } }
+            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(19.dp)) { Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.AccountBalanceWallet, null, tint = Mint); Spacer(Modifier.width(10.dp)); Column(Modifier.weight(1f)) { Text(account.s("name"), fontWeight = FontWeight.SemiBold); Text("Saldo iniziale ${money(account.d("opening_balance"))}", color = Muted, fontSize = 12.sp) }; Text(money(total), fontWeight = FontWeight.Bold); IconButton(onClick = { onEdit(account) }) { Icon(Icons.Default.Edit, "Modifica conto", tint = Muted) }; IconButton(onClick = { onDelete(account) }) { Icon(Icons.Default.DeleteOutline, "Elimina conto", tint = Color(0xFFFF8288)) } } }
         }
     }
 }
 
-@Composable private fun OtherPages(page: String, data: FinanceData, modifier: Modifier, onPage: (String) -> Unit, onAddSaving: (JsonObject) -> Unit) {
+@Composable private fun OtherPages(page: String, data: FinanceData, modifier: Modifier, onPage: (String) -> Unit, onAddSaving: (JsonObject) -> Unit, onEdit: (String, JsonObject) -> Unit, onDelete: (String, JsonObject) -> Unit) {
     val pages = listOf("Ricorrenze", "Obiettivi", "Report", "Scadenze", "Categorie")
     if (page == "Altro" || page !in pages) {
         LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { items(pages) { label -> Card(onClick = { onPage(label) }, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) { Row(Modifier.fillMaxWidth().padding(18.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text(label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold); Icon(Icons.Default.ChevronRight, null, tint = Mint) } } } }
         return
     }
     when (page) {
-        "Ricorrenze" -> if (data.recurring.isEmpty()) EmptyState("Nessuna ricorrenza", "Aggiungi stipendio e pagamenti mensili.", modifier) else LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { items(data.recurring, key = { it.s("id") }) { r -> SimpleRow(r.s("description"), "${formatDate(r.s("next_due"))} · ${r.s("frequency")}", money(r.d("amount")), r.s("type") == "income") } }
-        "Obiettivi" -> if (data.goals.isEmpty()) EmptyState("Nessun obiettivo", "Crea un traguardo e segui i tuoi risparmi.", modifier) else LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { items(data.goals, key = { it.s("id") }) { g -> val progress = (g.d("current_amount") / g.d("target_amount").coerceAtLeast(.01)).coerceIn(0.0, 1.0); Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) { Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(g.s("name"), fontWeight = FontWeight.SemiBold); Text("${(progress * 100).toInt()}%", color = Mint) }; LinearProgressIndicator({ progress.toFloat() }, Modifier.fillMaxWidth(), color = Mint, trackColor = Hairline); Text("${money(g.d("current_amount"))} di ${money(g.d("target_amount"))}", color = Muted, fontSize = 13.sp); TextButton(onClick = { onAddSaving(g) }) { Icon(Icons.Default.Add, null, tint = Mint); Spacer(Modifier.width(6.dp)); Text("Aggiungi risparmio", color = Mint) } } } } }
+        "Ricorrenze" -> if (data.recurring.isEmpty()) EmptyState("Nessuna ricorrenza", "Aggiungi stipendio e pagamenti mensili.", modifier) else LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { items(data.recurring, key = { it.s("id") }) { r -> SimpleRow(r.s("description"), "${formatDate(r.s("next_due"))} · ${r.s("frequency")}", money(r.d("amount")), r.s("type") == "income", onEdit = { onEdit("recurring_rules", r) }, onDelete = { onDelete("recurring_rules", r) }) } }
+        "Obiettivi" -> if (data.goals.isEmpty()) EmptyState("Nessun obiettivo", "Crea un traguardo e segui i tuoi risparmi.", modifier) else LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { items(data.goals, key = { it.s("id") }) { g -> val progress = (g.d("current_amount") / g.d("target_amount").coerceAtLeast(.01)).coerceIn(0.0, 1.0); Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) { Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(g.s("name"), fontWeight = FontWeight.SemiBold); Text("${(progress * 100).toInt()}%", color = Mint) }; LinearProgressIndicator({ progress.toFloat() }, Modifier.fillMaxWidth(), color = Mint, trackColor = Hairline); Text("${money(g.d("current_amount"))} di ${money(g.d("target_amount"))}", color = Muted, fontSize = 13.sp); Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { TextButton(onClick = { onAddSaving(g) }) { Icon(Icons.Default.Add, null, tint = Mint); Spacer(Modifier.width(6.dp)); Text("Aggiungi risparmio", color = Mint) }; RecordActions(onEdit = { onEdit("savings_goals", g) }, onDelete = { onDelete("savings_goals", g) }) } } } } }
         "Report" -> ReportScreen(data, modifier)
-        "Scadenze" -> { val rows = data.recurring.filter { it.b("active") }.sortedBy { it.s("next_due") }; if (rows.isEmpty()) EmptyState("Nessuna scadenza", "Le prossime scadenze appariranno qui.", modifier) else LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { items(rows, key = { it.s("id") }) { r -> SimpleRow(r.s("description"), formatDate(r.s("next_due")), money(r.d("amount")), r.s("type") == "income") } } }
-        "Categorie" -> if (data.categories.isEmpty()) EmptyState("Nessuna categoria", "Aggiungi categorie per organizzare i movimenti.", modifier) else LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) { items(data.categories, key = { it.s("id") }) { c -> SimpleRow(c.s("name"), c.s("kind"), "", false) } }
+        "Scadenze" -> { val rows = data.recurring.filter { it.b("active") }.sortedBy { it.s("next_due") }; if (rows.isEmpty()) EmptyState("Nessuna scadenza", "Le prossime scadenze appariranno qui.", modifier) else LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { items(rows, key = { it.s("id") }) { r -> SimpleRow(r.s("description"), formatDate(r.s("next_due")), money(r.d("amount")), r.s("type") == "income", onEdit = { onEdit("recurring_rules", r) }, onDelete = { onDelete("recurring_rules", r) }) } } }
+        "Categorie" -> if (data.categories.isEmpty()) EmptyState("Nessuna categoria", "Aggiungi categorie per organizzare i movimenti.", modifier) else LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) { items(data.categories, key = { it.s("id") }) { c -> SimpleRow(c.s("name"), c.s("kind"), "", false, onEdit = { onEdit("categories", c) }, onDelete = { onDelete("categories", c) }) } }
     }
 }
 
-@Composable private fun SimpleRow(title: String, subtitle: String, value: String, income: Boolean) { Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(17.dp)) { Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(title, fontWeight = FontWeight.SemiBold); Text(subtitle, color = Muted, fontSize = 12.sp) }; if (value.isNotEmpty()) Text((if (income) "+" else "−") + value, color = if (income) Mint else Color(0xFFFF8288), fontWeight = FontWeight.Bold) } } }
+@Composable private fun SimpleRow(title: String, subtitle: String, value: String, income: Boolean, onEdit: (() -> Unit)? = null, onDelete: (() -> Unit)? = null) { Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(17.dp)) { Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(title, fontWeight = FontWeight.SemiBold); Text(subtitle, color = Muted, fontSize = 12.sp) }; if (value.isNotEmpty()) Text((if (income) "+" else "−") + value, color = if (income) Mint else Color(0xFFFF8288), fontWeight = FontWeight.Bold); if (onEdit != null && onDelete != null) RecordActions(onEdit, onDelete) } } }
+
+@Composable private fun RecordActions(onEdit: () -> Unit, onDelete: () -> Unit) { Row { IconButton(onClick = onEdit, modifier = Modifier.size(40.dp)) { Icon(Icons.Default.Edit, "Modifica", tint = Muted, modifier = Modifier.size(19.dp)) }; IconButton(onClick = onDelete, modifier = Modifier.size(40.dp)) { Icon(Icons.Default.DeleteOutline, "Elimina", tint = Color(0xFFFF8288), modifier = Modifier.size(19.dp)) } } }
 
 @Composable private fun ReportScreen(data: FinanceData, modifier: Modifier) {
     val month = LocalDate.now().toString().take(7)
@@ -319,21 +358,39 @@ private fun Dashboard(data: FinanceData, allowance: Allowance, modifier: Modifie
 @Composable private fun NoticeCard(text: String, isError: Boolean, dismiss: () -> Unit) { Surface(color = if (isError) Color(0xFF4A202A) else Color(0xFF1E382E), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) { Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text(text, color = if (isError) Color(0xFFFFA0A5) else Mint, modifier = Modifier.weight(1f), fontSize = 13.sp); IconButton(onClick = dismiss, modifier = Modifier.size(28.dp)) { Icon(Icons.Default.Close, "Chiudi", tint = Muted) } } } }
 private fun formatDate(value: String): String = runCatching { LocalDate.parse(value).format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.ITALY)) }.getOrElse { value }
 
+@Composable private fun DeleteDialog(target: DeleteTarget, data: FinanceData, onDismiss: () -> Unit, onConfirm: (DeleteTarget) -> Unit) {
+    val message = when (target.table) {
+        "transactions" -> "Il movimento verrà rimosso dai saldi e dai report."
+        "recurring_rules" -> "La regola verrà rimossa. I movimenti già creati resteranno nello storico."
+        "categories" -> "La categoria verrà rimossa. Le descrizioni già salvate nei movimenti resteranno nello storico."
+        "accounts" -> if (data.transactions.any { it.s("account_id") == target.item.s("id") || it.s("to_account_id") == target.item.s("id") } || data.recurring.any { it.s("account_id") == target.item.s("id") || it.s("to_account_id") == target.item.s("id") }) "Questo conto è collegato a movimenti o ricorrenze: non potrà essere rimosso finché restano quei collegamenti." else "Il conto e il saldo iniziale verranno rimossi."
+        else -> "L’elemento verrà rimosso dai dati sincronizzati."
+    }
+    AlertDialog(onDismissRequest = onDismiss, containerColor = Panel, title = { Text("Eliminare ${target.item.s("description", target.item.s("name", "questo elemento"))}?") }, text = { Text(message) }, confirmButton = { TextButton(onClick = { onConfirm(target) }) { Text("Elimina", color = Color(0xFFFF8288)) } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla", color = Muted) } })
+}
+
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-private fun EntryDialog(type: String, data: FinanceData, onDismiss: () -> Unit, onSave: (String, JsonObject) -> Unit) {
+private fun EntryDialog(type: String, data: FinanceData, initial: JsonObject?, onDismiss: () -> Unit, onSave: (String, String?, JsonObject) -> Unit) {
     val fields = when (type) { "Movimenti" -> "transactions"; "Conti" -> "accounts"; "Ricorrenze" -> "recurring_rules"; "Obiettivi" -> "savings_goals"; else -> "categories" }
-    var name by remember { mutableStateOf("") }
-    var amount by remember { mutableStateOf("") }
-    var date by remember { mutableStateOf(LocalDate.now().toString()) }
-    var kind by remember { mutableStateOf(if (type == "Movimenti" || type == "Ricorrenze") "expense" else "both") }
-    var category by remember { mutableStateOf("") }
-    var frequency by remember { mutableStateOf("monthly") }
-    var account by remember { mutableStateOf(data.accounts.firstOrNull()?.s("id") ?: "") }
-    var destinationAccount by remember { mutableStateOf(data.accounts.getOrNull(1)?.s("id") ?: "") }
-    var goalCurrent by remember { mutableStateOf("0") }
+    val itemId = initial?.s("id")
+    val initialName = initial?.s(if (fields == "transactions" || fields == "recurring_rules") "description" else "name").orEmpty()
+    var name by remember(itemId) { mutableStateOf(initialName) }
+    var amount by remember(itemId) { mutableStateOf(initial?.d(when (fields) { "accounts" -> "opening_balance"; "savings_goals" -> "target_amount"; else -> "amount" })?.toString().orEmpty() ?: "") }
+    var date by remember(itemId) { mutableStateOf(initial?.s(if (fields == "transactions") "occurred_on" else "next_due").takeUnless { it.isNullOrBlank() } ?: LocalDate.now().toString()) }
+    var kind by remember(itemId) { mutableStateOf(initial?.s(if (fields == "categories") "kind" else "type").takeUnless { it.isNullOrBlank() } ?: if (type == "Movimenti" || type == "Ricorrenze") "expense" else "both") }
+    var category by remember(itemId) { mutableStateOf(initial?.s("category").orEmpty()) }
+    var frequency by remember(itemId) { mutableStateOf(initial?.s("frequency").takeUnless { it.isNullOrBlank() } ?: "monthly") }
+    var account by remember(itemId) { mutableStateOf(initial?.s("account_id").takeUnless { it.isNullOrBlank() } ?: data.accounts.firstOrNull()?.s("id").orEmpty()) }
+    var destinationAccount by remember(itemId) { mutableStateOf(initial?.s("to_account_id").takeUnless { it.isNullOrBlank() } ?: data.accounts.firstOrNull { it.s("id") != account }?.s("id").orEmpty()) }
+    var goalCurrent by remember(itemId) { mutableStateOf(initial?.d("current_amount")?.toString() ?: "0") }
+    var notes by remember(itemId) { mutableStateOf(initial?.s("notes").orEmpty()) }
+    var endDate by remember(itemId) { mutableStateOf(initial?.s("end_date").orEmpty()) }
+    var targetDate by remember(itemId) { mutableStateOf(initial?.s("target_date").orEmpty()) }
+    var active by remember(itemId) { mutableStateOf(initial?.b("active", true) ?: true) }
     var categoryOpen by remember { mutableStateOf(false) }
-    AlertDialog(onDismissRequest = onDismiss, containerColor = Panel, title = { Text("Nuovo ${type.lowercase()}", fontWeight = FontWeight.Bold) }, text = {
+    var inputError by remember { mutableStateOf("") }
+    AlertDialog(onDismissRequest = onDismiss, containerColor = Panel, title = { Text("${if (itemId == null) "Nuovo" else "Modifica"} ${type.lowercase()}", fontWeight = FontWeight.Bold) }, text = {
         Column(Modifier.fillMaxWidth().heightIn(max = 570.dp).imePadding()) {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 item { OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text(when (type) { "Conti" -> "Nome conto"; "Obiettivi" -> "Nome obiettivo"; "Categorie" -> "Nome categoria"; else -> "Descrizione" }) }, singleLine = true) }
@@ -345,19 +402,31 @@ private fun EntryDialog(type: String, data: FinanceData, onDismiss: () -> Unit, 
                 if ((type == "Movimenti" || type == "Ricorrenze") && kind == "transfer" && data.accounts.size > 1) item { var expanded by remember { mutableStateOf(false) }; ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) { OutlinedTextField(data.accounts.firstOrNull { it.s("id") == destinationAccount }?.s("name") ?: "Scegli il conto di destinazione", {}, Modifier.menuAnchor().fillMaxWidth(), label = { Text("Verso il conto") }, readOnly = true); ExposedDropdownMenu(expanded, { expanded = false }) { data.accounts.filter { it.s("id") != account }.forEach { a -> DropdownMenuItem(text = { Text(a.s("name")) }, onClick = { destinationAccount = a.s("id"); expanded = false }) } } } }
                 if (type == "Movimenti" || type == "Ricorrenze") item { OutlinedTextField(date, { date = it }, Modifier.fillMaxWidth(), label = { Text(if (type == "Movimenti") "Data (AAAA-MM-GG)" else "Prossima scadenza (AAAA-MM-GG)") }, singleLine = true) }
                 if (type == "Ricorrenze") item { Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("weekly" to "Settimanale", "monthly" to "Mensile", "yearly" to "Annuale").forEach { (value, label) -> FilterChip(selected = frequency == value, onClick = { frequency = value }, label = { Text(label, fontSize = 11.sp) }) } } }
+                if (type == "Ricorrenze") item { Row(verticalAlignment = Alignment.CenterVertically) { Text("Ricorrenza attiva", modifier = Modifier.weight(1f)); Switch(active, { active = it }) } }
+                if (type == "Ricorrenze") item { OutlinedTextField(endDate, { endDate = it }, Modifier.fillMaxWidth(), label = { Text("Fine (facoltativa, AAAA-MM-GG)") }, singleLine = true) }
+                if (type == "Obiettivi") item { OutlinedTextField(targetDate, { targetDate = it }, Modifier.fillMaxWidth(), label = { Text("Data obiettivo (facoltativa, AAAA-MM-GG)") }, singleLine = true) }
                 if (type == "Categorie") item { Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("both" to "Entrambe", "expense" to "Uscite", "income" to "Entrate").forEach { (value, label) -> FilterChip(selected = kind == value, onClick = { kind = value }, label = { Text(label, fontSize = 11.sp) }) } } }
+                if (type != "Categorie") item { OutlinedTextField(notes, { notes = it }, Modifier.fillMaxWidth(), label = { Text("Note (facoltative)") }, minLines = 2) }
+                if (inputError.isNotBlank()) item { Text(inputError, color = Color(0xFFFF8288), fontSize = 13.sp) }
             }
         }
     }, confirmButton = { TextButton(onClick = {
         val value = amount.replace(',', '.').toDoubleOrNull()
-        if (name.isBlank()) return@TextButton
+        inputError = ""
+        if (name.isBlank()) { inputError = "Inserisci un nome o una descrizione."; return@TextButton }
+        val parsedDate = runCatching { LocalDate.parse(date) }.getOrNull()
+        if ((type == "Movimenti" || type == "Ricorrenze") && parsedDate == null) { inputError = "La data deve essere nel formato AAAA-MM-GG."; return@TextButton }
+        if (type == "Ricorrenze" && endDate.isNotBlank() && runCatching { LocalDate.parse(endDate) }.isFailure) { inputError = "La data di fine deve essere nel formato AAAA-MM-GG."; return@TextButton }
+        if (type == "Obiettivi" && targetDate.isNotBlank() && runCatching { LocalDate.parse(targetDate) }.isFailure) { inputError = "La data obiettivo deve essere nel formato AAAA-MM-GG."; return@TextButton }
+        if ((type == "Movimenti" || type == "Ricorrenze" || type == "Obiettivi") && (value == null || value <= 0)) { inputError = "Inserisci un importo maggiore di zero."; return@TextButton }
+        if (kind == "transfer" && (account.isBlank() || destinationAccount.isBlank() || account == destinationAccount)) { inputError = "Scegli due conti diversi per il giroconto."; return@TextButton }
         val payload = when (fields) {
-            "accounts" -> json("name" to name.trim(), "opening_balance" to (value ?: 0.0), "notes" to "", "currency" to "EUR")
-            "transactions" -> { if (value == null || value <= 0) return@TextButton; if (kind == "transfer" && (account.isBlank() || destinationAccount.isBlank() || account == destinationAccount)) return@TextButton; json("description" to name.trim(), "amount" to value, "type" to kind, "occurred_on" to date, "category" to category.ifBlank { null }.takeIf { kind != "transfer" }, "category_id" to data.categories.firstOrNull { it.s("name").equals(category, true) }?.s("id").takeIf { kind != "transfer" }, "account_id" to account.ifBlank { null }, "to_account_id" to if (kind == "transfer") destinationAccount else null, "notes" to "") }
-            "recurring_rules" -> { if (value == null || value <= 0) return@TextButton; if (kind == "transfer" && (account.isBlank() || destinationAccount.isBlank() || account == destinationAccount)) return@TextButton; json("description" to name.trim(), "amount" to value, "type" to kind, "category" to category.ifBlank { null }.takeIf { kind != "transfer" }, "account_id" to account.ifBlank { null }, "to_account_id" to if (kind == "transfer") destinationAccount else null, "frequency" to frequency, "next_due" to date, "active" to true, "day_of_month" to (date.takeLast(2).toIntOrNull() ?: 1), "start_date" to date, "end_date" to null, "notes" to "") }
-            "savings_goals" -> { if (value == null || value <= 0) return@TextButton; json("name" to name.trim(), "target_amount" to value, "current_amount" to (goalCurrent.replace(',', '.').toDoubleOrNull() ?: 0.0), "target_date" to null, "notes" to "") }
-            else -> json("name" to name.trim(), "kind" to kind, "color" to "#9aa7b8")
+            "accounts" -> json("name" to name.trim(), "opening_balance" to (value ?: 0.0), "notes" to notes.trim(), "currency" to (initial?.s("currency", "EUR") ?: "EUR"))
+            "transactions" -> json("description" to name.trim(), "amount" to value, "type" to kind, "occurred_on" to date, "category" to category.ifBlank { null }.takeIf { kind != "transfer" }, "category_id" to data.categories.firstOrNull { it.s("name").equals(category, true) }?.s("id").takeIf { kind != "transfer" }, "account_id" to account.ifBlank { null }, "to_account_id" to if (kind == "transfer") destinationAccount else null, "notes" to notes.trim())
+            "recurring_rules" -> json("description" to name.trim(), "amount" to value, "type" to kind, "category" to category.ifBlank { null }.takeIf { kind != "transfer" }, "account_id" to account.ifBlank { null }, "to_account_id" to if (kind == "transfer") destinationAccount else null, "frequency" to frequency, "next_due" to date, "active" to active, "day_of_month" to (parsedDate?.dayOfMonth ?: 1), "start_date" to initial?.s("start_date").orEmpty().ifBlank { date }.takeIf { it.isNotBlank() }, "end_date" to endDate.ifBlank { null }, "notes" to notes.trim())
+            "savings_goals" -> json("name" to name.trim(), "target_amount" to value, "current_amount" to (goalCurrent.replace(',', '.').toDoubleOrNull() ?: 0.0), "target_date" to targetDate.ifBlank { null }, "notes" to notes.trim())
+            else -> json("name" to name.trim(), "kind" to kind, "color" to (initial?.s("color", "#9aa7b8") ?: "#9aa7b8"))
         }
-        onSave(fields, payload)
+        onSave(fields, itemId, payload)
     }) { Text("Salva", color = Mint, fontWeight = FontWeight.Bold) } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla", color = Muted) } })
 }
