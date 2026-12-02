@@ -14,7 +14,7 @@ android {
         versionCode = 1
         versionName = "1.0.0"
         buildConfigField("String", "SUPABASE_URL", "\"https://tbnmcorqwhuzwdhpdhfs.supabase.co\"")
-        buildConfigField("String", "SUPABASE_ANON_KEY", "\"sb_publishable_c_wpO-CtMmEZEbdwKTYswO5dvxu\"")
+        buildConfigField("String", "SUPABASE_ANON_KEY", "\"sb_publishable_c_wpO-CtMmEZEbdUWFTbYg_eSYFRd7p\"")
     }
 
     buildFeatures { compose = true; buildConfig = true }
