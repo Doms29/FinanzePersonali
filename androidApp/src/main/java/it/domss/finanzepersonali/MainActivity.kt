@@ -14,6 +14,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -27,6 +33,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -42,6 +54,9 @@ import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.YearMonth
 import java.util.Locale
+import kotlin.math.atan2
+import kotlin.math.hypot
+import kotlin.math.min
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -50,7 +65,12 @@ import kotlinx.coroutines.withContext
 
 private val Ink = Color(0xFF0B1220)
 private val Panel = Color(0xFF151F30)
-private val Mint = Color(0xFFA8F06A)
+private const val DEFAULT_ACCENT_HEX = "#A8F06A"
+private val accentColorState = mutableStateOf(Color(0xFFA8F06A))
+private val Mint: Color get() = accentColorState.value
+private val AccentForeground: Color get() = if (Mint.luminance() > .42f) Ink else Color(0xFFF8FAFC)
+private fun parseAccentColor(hex: String): Color = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(Color(0xFFA8F06A))
+private fun accentHex(color: Color): String = String.format(Locale.ROOT, "#%06X", 0xFFFFFF and color.toArgb())
 private val Muted = Color(0xFFA0AEC2)
 private val Hairline = Color(0xFF29374D)
 private fun money(value: Double, currency: String = "EUR"): String = NumberFormat.getCurrencyInstance(Locale.ITALY).apply { this.currency = java.util.Currency.getInstance(if (currency == "USD") "USD" else "EUR") }.format(value)
@@ -140,10 +160,13 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun FinanceApp(repo: SupabaseRepository) {
-    val colors = darkColorScheme(primary = Mint, onPrimary = Ink, background = Ink, surface = Panel, onSurface = Color(0xFFE7ECF5), onSurfaceVariant = Muted, outline = Hairline)
+    val context = LocalContext.current
+    val accentPrefs = remember { context.getSharedPreferences("finance_theme", 0) }
+    var accentHexSetting by remember { mutableStateOf(accentPrefs.getString("accent_hex", DEFAULT_ACCENT_HEX) ?: DEFAULT_ACCENT_HEX) }
+    LaunchedEffect(accentHexSetting) { accentColorState.value = parseAccentColor(accentHexSetting) }
+    val colors = darkColorScheme(primary = Mint, onPrimary = AccentForeground, background = Ink, surface = Panel, onSurface = Color(0xFFE7ECF5), onSurfaceVariant = Muted, outline = Hairline)
     MaterialTheme(colorScheme = colors) {
         val scope = rememberCoroutineScope()
-        val context = LocalContext.current
         var session by remember { mutableStateOf(repo.restoreSession()) }
         var ready by remember { mutableStateOf(false) }
         var data by remember { mutableStateOf(FinanceData()) }
@@ -222,7 +245,7 @@ private fun FinanceApp(repo: SupabaseRepository) {
                             NavigationBarItem(selected = page == label || (page != "Panoramica" && page != "Movimenti" && page != "Conti" && label == "Altro"), onClick = { page = label; error = "" }, icon = { Icon(icon, null) }, label = { Text(label, fontSize = 11.sp) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Mint, selectedTextColor = Mint, indicatorColor = Mint.copy(alpha = .14f), unselectedIconColor = Muted, unselectedTextColor = Muted))
                         }
                     } },
-                    floatingActionButton = { if (page in listOf("Movimenti", "Conti", "Ricorrenze", "Obiettivi", "Categorie")) FloatingActionButton(onClick = { editingRecord = null; form = page }, containerColor = Mint, contentColor = Ink) { Icon(Icons.Default.Add, "Aggiungi") } }
+                    floatingActionButton = { if (page in listOf("Movimenti", "Conti", "Ricorrenze", "Obiettivi", "Categorie")) FloatingActionButton(onClick = { editingRecord = null; form = page }, containerColor = Mint, contentColor = AccentForeground) { Icon(Icons.Default.Add, "Aggiungi") } }
                 ) { pad ->
                     Column(Modifier.fillMaxSize().padding(pad)) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 13.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -245,7 +268,7 @@ private fun FinanceApp(repo: SupabaseRepository) {
                             "Panoramica" -> Dashboard(data, computed, displayCurrency, hasUnavailableFx, Modifier.weight(1f), onOpen = { page = it }, onRefresh = { refresh() })
                             "Movimenti" -> MovementList(data, Modifier.weight(1f), onEdit = { editingRecord = it; form = "Movimenti" }, onDelete = { pendingDelete = DeleteTarget("transactions", it) })
                             "Conti" -> AccountList(data, Modifier.weight(1f), onEdit = { editingRecord = it; form = "Conti" }, onDelete = { pendingDelete = DeleteTarget("accounts", it) })
-                            else -> OtherPages(page, data, displayCurrency, fxQuote, hasUnavailableFx, Modifier.weight(1f), onPage = { page = it }, onAddSaving = { savingGoal = it; savingAmount = "" }, onEdit = { table, item -> editingRecord = item; form = when (table) { "recurring_rules" -> "Ricorrenze"; "savings_goals" -> "Obiettivi"; else -> "Categorie" } }, onDelete = { table, item -> pendingDelete = DeleteTarget(table, item) })
+                            else -> OtherPages(page, data, displayCurrency, fxQuote, hasUnavailableFx, Modifier.weight(1f), onPage = { page = it }, onAddSaving = { savingGoal = it; savingAmount = "" }, onEdit = { table, item -> editingRecord = item; form = when (table) { "recurring_rules" -> "Ricorrenze"; "savings_goals" -> "Obiettivi"; else -> "Categorie" } }, onDelete = { table, item -> pendingDelete = DeleteTarget(table, item) }, onAccentChange = { hex -> accentHexSetting = hex; accentPrefs.edit().putString("accent_hex", hex).apply() })
                         }
                     }
                 }
@@ -319,7 +342,7 @@ private fun LoginScreen(email: String, onEmail: (String) -> Unit, password: Stri
         Spacer(Modifier.height(12.dp)); OutlinedTextField(password, onPassword, Modifier.fillMaxWidth(), label = { Text("Password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
         if (error.isNotBlank()) { Spacer(Modifier.height(12.dp)); Text(error, color = Color(0xFFFF7B82)) }
         if (banner.isNotBlank()) { Spacer(Modifier.height(12.dp)); Text(banner, color = Mint) }
-        Spacer(Modifier.height(20.dp)); Button(onClick = submit, enabled = !busy && email.isNotBlank() && password.length >= 8, modifier = Modifier.fillMaxWidth().height(54.dp), colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Ink)) { if (busy) CircularProgressIndicator(Modifier.size(22.dp), color = Ink) else Text(if (signup) "Crea account" else "Accedi", fontWeight = FontWeight.Bold) }
+        Spacer(Modifier.height(20.dp)); Button(onClick = submit, enabled = !busy && email.isNotBlank() && password.length >= 8, modifier = Modifier.fillMaxWidth().height(54.dp), colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = AccentForeground)) { if (busy) CircularProgressIndicator(Modifier.size(22.dp), color = AccentForeground) else Text(if (signup) "Crea account" else "Accedi", fontWeight = FontWeight.Bold) }
         if (!signup) TextButton(onClick = onForgot, enabled = !busy, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Password dimenticata?", color = Muted) }
         TextButton(onClick = { onSignup(!signup) }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text(if (signup) "Ho già un account" else "Crea un account", color = Muted) }
     }
@@ -440,13 +463,78 @@ private fun Dashboard(data: FinanceData, allowance: Allowance, displayCurrency: 
     }
 }
 
-@Composable private fun OtherPages(page: String, data: FinanceData, displayCurrency: String, quote: FxQuote?, hasUnavailableFx: Boolean, modifier: Modifier, onPage: (String) -> Unit, onAddSaving: (JsonObject) -> Unit, onEdit: (String, JsonObject) -> Unit, onDelete: (String, JsonObject) -> Unit) {
+@Composable private fun AccentColorDialog(currentHex: String, onDismiss: () -> Unit, onApply: (String) -> Unit) {
+    val initial = remember(currentHex) { FloatArray(3).also { android.graphics.Color.colorToHSV(android.graphics.Color.parseColor(currentHex), it) } }
+    var hue by remember(currentHex) { mutableFloatStateOf(initial[0]) }
+    var saturation by remember(currentHex) { mutableFloatStateOf(initial[1]) }
+    var brightness by remember(currentHex) { mutableFloatStateOf(initial[2]) }
+    var hex by remember(currentHex) { mutableStateOf(currentHex) }
+    val selected = Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, saturation, brightness)))
+    val selectedHex = accentHex(selected)
+    val presets = listOf("#A8F06A", "#58D6C5", "#62B8FF", "#8D83FF", "#E875D8", "#FF8A78", "#FFC05F", "#F3E76B", "#E8EDF5", "#D96B87")
+    fun chooseColor(value: String) {
+        runCatching { android.graphics.Color.parseColor(value) }.onSuccess { color ->
+            val hsv = FloatArray(3); android.graphics.Color.colorToHSV(color, hsv)
+            hue = hsv[0]; saturation = hsv[1]; brightness = hsv[2]; hex = value.uppercase(Locale.ROOT)
+        }
+    }
+    Dialog(onDismissRequest = onDismiss) {
+        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(24.dp)) {
+            Column(Modifier.fillMaxWidth().padding(20.dp).heightIn(max = 720.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column { Text("PERSONALIZZA", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp); Text("Colore d’accento", fontSize = 21.sp, fontWeight = FontWeight.Bold) }
+                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Chiudi", tint = Muted) }
+                }
+                Text("Regola tonalità, saturazione e luminosità. La scelta vale su questo dispositivo.", color = Muted, fontSize = 13.sp)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Canvas(Modifier.weight(1f).aspectRatio(1f).pointerInput(Unit) {
+                        fun update(position: Offset) {
+                            val dx = position.x - size.width / 2f; val dy = position.y - size.height / 2f
+                            val radius = min(size.width, size.height) / 2f
+                            hue = ((atan2(dy, dx) * 180f / Math.PI.toFloat()) + 360f) % 360f
+                            saturation = (hypot(dx.toDouble(), dy.toDouble()).toFloat() / radius).coerceIn(0f, 1f)
+                            hex = accentHex(Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, saturation, brightness))))
+                        }
+                        detectTapGestures { update(it) }
+                    }.pointerInput(Unit) {
+                        detectDragGestures { change, _ -> change.consume(); val dx = change.position.x - size.width / 2f; val dy = change.position.y - size.height / 2f; val radius = min(size.width, size.height) / 2f; hue = ((atan2(dy, dx) * 180f / Math.PI.toFloat()) + 360f) % 360f; saturation = (hypot(dx.toDouble(), dy.toDouble()).toFloat() / radius).coerceIn(0f, 1f); hex = accentHex(Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, saturation, brightness)))) }
+                    }) {
+                        val radius = size.minDimension / 2f - 6.dp.toPx()
+                        val center = Offset(size.width / 2f, size.height / 2f)
+                        drawCircle(Brush.sweepGradient(listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red), center), radius)
+                        drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = .98f), Color.White.copy(alpha = .82f), Color.Transparent), center, radius), radius)
+                        val angle = hue * Math.PI.toFloat() / 180f
+                        val marker = Offset(center.x + kotlin.math.cos(angle) * radius * saturation, center.y + kotlin.math.sin(angle) * radius * saturation)
+                        drawCircle(Color.White, 11.dp.toPx(), marker, style = Stroke(3.dp.toPx()))
+                        drawCircle(selected, 8.dp.toPx(), marker)
+                    }
+                    Surface(Modifier.weight(.65f).height(90.dp), color = selected, shape = RoundedCornerShape(16.dp)) { Column(Modifier.fillMaxSize().padding(13.dp), verticalArrangement = Arrangement.Center) { Text("Anteprima", color = if (selected.luminance() > .42f) Ink else Color.White, fontWeight = FontWeight.Bold); Text("Accenti dell’app", color = if (selected.luminance() > .42f) Ink else Color.White, fontSize = 11.sp) } }
+                }
+                Text("Luminosità", color = Muted, fontSize = 12.sp)
+                Slider(value = brightness, onValueChange = { brightness = it; hex = accentHex(Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, saturation, it)))) }, valueRange = 0f..1f, colors = SliderDefaults.colors(thumbColor = selected, activeTrackColor = selected))
+                OutlinedTextField(value = hex, onValueChange = { next -> hex = next.uppercase(Locale.ROOT); if (Regex("^#[0-9A-F]{6}$").matches(hex)) chooseColor(hex) }, label = { Text("Codice colore HEX") }, singleLine = true, trailingIcon = { IconButton(onClick = { chooseColor(hex) }) { Icon(Icons.Default.Colorize, "Scegli colore", tint = Mint) } }, modifier = Modifier.fillMaxWidth())
+                Text("Colori rapidi", color = Muted, fontSize = 12.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { presets.take(5).forEach { preset -> Surface(Modifier.size(35.dp).clickable { chooseColor(preset) }, color = parseAccentColor(preset), shape = RoundedCornerShape(50)) {} } }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { presets.drop(5).forEach { preset -> Surface(Modifier.size(35.dp).clickable { chooseColor(preset) }, color = parseAccentColor(preset), shape = RoundedCornerShape(50)) {} } }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { chooseColor(DEFAULT_ACCENT_HEX) }, modifier = Modifier.weight(1f)) { Text("Ripristina verde") }
+                    Button(onClick = { onApply(selectedHex) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = selected, contentColor = if (selected.luminance() > .42f) Ink else Color.White)) { Text("Applica") }
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun OtherPages(page: String, data: FinanceData, displayCurrency: String, quote: FxQuote?, hasUnavailableFx: Boolean, modifier: Modifier, onPage: (String) -> Unit, onAddSaving: (JsonObject) -> Unit, onEdit: (String, JsonObject) -> Unit, onDelete: (String, JsonObject) -> Unit, onAccentChange: (String) -> Unit) {
     val pages = listOf("Ricorrenze", "Obiettivi", "Report", "Scadenze", "Categorie")
     if (page == "Altro" || page !in pages) {
+        var showAccentDialog by remember { mutableStateOf(false) }
         LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { AppUpdateCenter() }
+            item { Card(onClick = { showAccentDialog = true }, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) { Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { Icon(Icons.Default.Palette, null, tint = Mint); Column(Modifier.weight(1f)) { Text("Colore d’accento", fontSize = 16.sp, fontWeight = FontWeight.SemiBold); Text("Personalizza pulsanti e dettagli", color = Muted, fontSize = 12.sp) }; Box(Modifier.size(25.dp).background(Mint, RoundedCornerShape(50))) } } }
             items(pages) { label -> Card(onClick = { onPage(label) }, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) { Row(Modifier.fillMaxWidth().padding(18.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text(label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold); Icon(Icons.Default.ChevronRight, null, tint = Mint) } } }
         }
+        if (showAccentDialog) AccentColorDialog(accentHex(Mint), onDismiss = { showAccentDialog = false }, onApply = { onAccentChange(it); showAccentDialog = false })
         return
     }
     when (page) {
@@ -538,7 +626,7 @@ private fun Dashboard(data: FinanceData, allowance: Allowance, displayCurrency: 
             if (status.isNotBlank()) Text(status, color = if (update != null) Mint else Muted, fontSize = 13.sp)
             if (downloading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Mint, trackColor = Hairline)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (update != null) Button(onClick = { pendingInstallUri?.let(::installDownloadedApk) ?: downloadAndInstall() }, enabled = !downloading, colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Ink)) {
+                if (update != null) Button(onClick = { pendingInstallUri?.let(::installDownloadedApk) ?: downloadAndInstall() }, enabled = !downloading, colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = AccentForeground)) {
                     Icon(Icons.Default.Download, null)
                     Spacer(Modifier.width(6.dp))
                     Text(if (downloading) "Download…" else if (pendingInstallUri != null) "Installa aggiornamento" else "Scarica e installa ${update!!.versionName}")

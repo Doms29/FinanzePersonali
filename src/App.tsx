@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { FormEvent, ChangeEvent } from 'react'
+import type { FormEvent, ChangeEvent, PointerEvent as ReactPointerEvent, CSSProperties } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import {
   ArrowDownLeft, ArrowLeftRight, ArrowUpRight, BarChart3, CalendarClock, CalendarDays, CheckCircle2,
-  Download, FileUp, LayoutDashboard, LogOut, Pencil, Plus, Receipt,
+  Download, FileUp, LayoutDashboard, LogOut, Palette, Pencil, Plus, Receipt,
   RefreshCw, Repeat, Search, Tags, Target, Trash2, Wallet, WalletCards, X
 } from 'lucide-react'
 import { isConfigured, supabase } from './lib/supabase'
@@ -32,6 +32,11 @@ const today = () => { const d=new Date(); return [d.getFullYear(),String(d.getMo
 const monthNow = () => today().slice(0,7)
 const dateLabel = (s:string) => s ? new Date(s+'T12:00:00').toLocaleDateString('it-IT') : '—'
 const kindLabel = (t:TxType) => t==='income'?'Entrata':t==='expense'?'Uscita':'Giroconto'
+const accentTextColor=(hex:string)=>{
+  const channels=hex.slice(1).match(/.{2}/g)?.map(part=>parseInt(part,16)/255)??[.65,.94,.42]
+  const luminance=channels.map(channel=>channel<=.04045?channel/12.92:((channel+.055)/1.055)**2.4).reduce((sum,channel,index)=>sum+channel*[.2126,.7152,.0722][index],0)
+  return luminance>.42?'#0b1220':'#f8fafc'
+}
 const emptyTx = () => ({description:'',amount:'',currency:'EUR' as Currency,type:'expense' as TxType,occurred_on:today(),category:'',categoryLegacy:'',account_id:'',to_account_id:'',notes:''})
 const emptyGoal = () => ({name:'',target_amount:'',current_amount:'0',currency:'EUR' as Currency,target_date:'',notes:''})
 const emptyRecurring = () => ({description:'',amount:'',currency:'EUR' as Currency,type:'expense' as TxType,category:'',account_id:'',to_account_id:'',frequency:'monthly' as 'weekly'|'monthly'|'yearly',interval_count:'1',next_due:today(),active:true,day_of_month:Number(today().slice(8,10)),start_date:today(),end_date:'',notes:''})
@@ -45,6 +50,8 @@ export default function App() {
   const [resetPasswordMode,setResetPasswordMode]=useState(false)
   const [tab,setTab]=useState<Tab>('overview')
   const [displayCurrency,setDisplayCurrency]=useState<Currency>(()=>localStorage.getItem('finanze-personali-display-currency')==='USD'?'USD':'EUR')
+  const [accentColor,setAccentColor]=useState(()=>{const saved=localStorage.getItem('finanze-personali-accent-color');return saved&&/^#[0-9a-fA-F]{6}$/.test(saved)?saved:'#a6f06c'})
+  const [showAccentPicker,setShowAccentPicker]=useState(false)
   const [currencyRate,setCurrencyRate]=useState<CurrencyRate|null>(()=>readCachedRate())
   const [rateMessage,setRateMessage]=useState('')
   const [dashboardMonth,setDashboardMonth]=useState(monthNow())
@@ -85,6 +92,12 @@ export default function App() {
   const [importResult,setImportResult]=useState<{accounts:number;transactions:number;recurring:number;goals:number;skipped:number}|null>(null)
   const [importFileName,setImportFileName]=useState('')
   const [importBusy,setImportBusy]=useState(false)
+
+  useEffect(()=>{
+    document.documentElement.style.setProperty('--accent',accentColor)
+    document.documentElement.style.setProperty('--accent-ink',accentTextColor(accentColor))
+    localStorage.setItem('finanze-personali-accent-color',accentColor)
+  },[accentColor])
 
   useEffect(()=>{
     if(!supabase){setAuthReady(true);return}
@@ -453,7 +466,7 @@ export default function App() {
   if(!session)return <main className="setup"><form className="setup-card" onSubmit={login}><div className="logo"><Wallet/></div><p className="eyebrow">FINANZE PERSONALI · CLOUD</p><h1>{authMode==='login'?<>Bentornato<br/>nel tuo spazio.</>:<>Crea il tuo<br/>account.</>}</h1><p>{authMode==='login'?'Accedi con la tua email e la tua password.':'Registrati con email e password. Ti chiederemo di confermare il tuo indirizzo email.'}</p><div className="auth-switch"><button type="button" className={authMode==='login'?'active':''} onClick={()=>{setAuthMode('login');setError('');setAuthMessage('')}}>Accedi</button><button type="button" className={authMode==='signup'?'active':''} onClick={()=>{setAuthMode('signup');setError('');setAuthMessage('')}}>Crea account</button></div><label>Email</label><input type="email" required autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="nome@email.com"/><label>Password</label><input type="password" required minLength={8} autoComplete={authMode==='login'?'current-password':'new-password'} value={password} onChange={e=>setPassword(e.target.value)} placeholder="Almeno 8 caratteri"/>{authMode==='login'&&<button type="button" className="auth-link" onClick={()=>void resetPassword()} disabled={busy}>Password dimenticata?</button>}<button className="primary full" disabled={busy}>{busy?(authMode==='login'?'Accesso…':'Creazione account…'):(authMode==='login'?'Accedi':'Crea account')}</button>{authMessage&&<p className="success">{authMessage}</p>}{error&&<p className="error">{error}</p>}<p className="muted auth-footnote">La password viene gestita in modo sicuro da Supabase. Non viene salvata in chiaro.</p><InstallCard/></form></main>
 
   return <main className="app">
-    <header className="app-header"><div className="brand"><div className="logo small"><Wallet/></div><div><b>Finanze Personali</b><span>Il tuo quadro finanziario</span></div></div><div className="header-actions"><label className="currency-setting">Mostra in<select aria-label="Valuta dei riepiloghi" value={displayCurrency} onChange={event=>setDisplayCurrency(event.target.value as Currency)}><option value="EUR">EUR €</option><option value="USD">USD $</option></select></label><div className="cloud-pill"><span/>{loading?'Aggiornamento dati…':'Sincronizzato sul cloud'}</div><button className="icon-btn" onClick={backupJson} title="Scarica backup dati" aria-label="Scarica backup dati"><Download size={17}/></button><button className="icon-btn" onClick={()=>void loadAll()} title="Aggiorna" aria-label="Aggiorna dati"><RefreshCw size={17}/></button><button className="icon-btn" onClick={()=>void logout()} title="Esci" aria-label="Esci dall’account"><LogOut size={17}/></button></div></header>
+    <header className="app-header"><div className="brand"><div className="logo small"><Wallet/></div><div><b>Finanze Personali</b><span>Il tuo quadro finanziario</span></div></div><div className="header-actions"><label className="currency-setting">Mostra in<select aria-label="Valuta dei riepiloghi" value={displayCurrency} onChange={event=>setDisplayCurrency(event.target.value as Currency)}><option value="EUR">EUR €</option><option value="USD">USD $</option></select></label><div className="cloud-pill"><span/>{loading?'Aggiornamento dati…':'Sincronizzato sul cloud'}</div><button className="icon-btn" onClick={()=>setShowAccentPicker(true)} title="Personalizza colore" aria-label="Personalizza colore d’accento"><Palette size={17}/></button><button className="icon-btn" onClick={backupJson} title="Scarica backup dati" aria-label="Scarica backup dati"><Download size={17}/></button><button className="icon-btn" onClick={()=>void loadAll()} title="Aggiorna" aria-label="Aggiorna dati"><RefreshCw size={17}/></button><button className="icon-btn" onClick={()=>void logout()} title="Esci" aria-label="Esci dall’account"><LogOut size={17}/></button></div></header>
     {currencyRate&&<p className="currency-note">Cambio indicativo {currencyRate.date}: 1 EUR = {currencyRate.eurToUsd.toFixed(4)} USD · Fonte: Frankfurter (tassi di riferimento)</p>}
     {rateMessage&&<div className="notice-banner" role="status">{rateMessage}</div>}
     <InstallCard />
@@ -507,6 +520,7 @@ export default function App() {
       {importResult&&<div className="panel import-summary"><div className="panel-head"><h2><CheckCircle2 className="green"/> Importazione completata</h2></div><div className="import-counts"><div><strong>{importResult.accounts}</strong><span>Conti nuovi</span></div><div><strong>{importResult.transactions}</strong><span>Movimenti nuovi</span></div><div><strong>{importResult.recurring}</strong><span>Ricorrenze nuove</span></div><div><strong>{importResult.goals}</strong><span>Obiettivi nuovi</span></div><div><strong>{importResult.skipped}</strong><span>Già importati / riutilizzati</span></div></div><p className="muted">L'importazione è associata al tuo account. Se ripeti lo stesso caricamento, gli elementi già mappati vengono saltati.</p></div>}
     </div><div className="notice-card"><b>Come funziona la migrazione</b><p>Il database viene analizzato nel browser tramite SQLite/WASM. Soltanto i record riconosciuti vengono inviati alla funzione SQL autenticata; l'importazione conserva gli ID originali in una mappa, rimonta i collegamenti ai conti e alle ricorrenze e può essere ripetuta senza duplicare i record. Il database originale sul computer non viene modificato.</p></div></section>}
     {goalSaving&&<div className="dialog-backdrop"><section ref={goalSavingDialog} className="dialog-card" role="dialog" aria-modal="true" aria-labelledby="goal-saving-title"><div className="panel-head"><div><p className="eyebrow">OBIETTIVO</p><h2 id="goal-saving-title">Aggiungi una quota</h2></div><button type="button" className="icon-btn" aria-label="Chiudi finestra aggiunta quota" onClick={()=>{if(!busy){setGoalSaving(null);setGoalSavingError('')}}}><X size={17}/></button></div><p className="muted">Aggiungi un importo a “{goalSaving.name}”.</p><form className="stack-form" onSubmit={saveGoalSaving}><label htmlFor="goal-saving-amount">Importo ({goalSaving.currency??'EUR'})</label><input id="goal-saving-amount" ref={goalSavingInput} type="text" inputMode="decimal" autoComplete="off" placeholder="Es. 25,00" value={goalSavingAmount} onChange={event=>setGoalSavingAmount(event.target.value)} aria-describedby={goalSavingError?'goal-saving-error':undefined}/>{goalSavingError&&<p id="goal-saving-error" className="error" role="alert">{goalSavingError}</p>}<div className="form-actions"><button type="button" className="secondary" disabled={busy} onClick={()=>{setGoalSaving(null);setGoalSavingError('')}}>Annulla</button><button type="submit" className="primary" disabled={busy}>{busy?'Salvataggio…':'Aggiungi quota'}</button></div></form></section></div>}
+    {showAccentPicker&&<AccentColorPicker value={accentColor} onClose={()=>setShowAccentPicker(false)} onApply={setAccentColor}/>}
     <footer>Finanze Personali Cloud · I tuoi dati sono privati e accessibili solo dal tuo account.</footer>
   </main>
 }
@@ -518,4 +532,36 @@ function TransactionList({rows,accounts,categories,onEdit,onDelete,formatAmount}
 
 function ScheduledRecurringList({rows,accounts,formatAmount}:{rows:Array<{rule:Recurring;occurred_on:string}>;accounts:Account[];formatAmount:(amount:number,currency:Currency)=>string}) {
   return <div className="scheduled-list"><h3>Scadenze programmate</h3>{rows.map(({rule,occurred_on})=><article className="tx scheduled-tx" key={`${rule.id}-${occurred_on}`}><div className={'tx-icon '+rule.type}><CalendarClock size={18}/></div><div className="tx-main"><b>{rule.description}</b><span>Programmato · {dateLabel(occurred_on)} · {rule.category||'Senza categoria'}{rule.account_id?' · '+(accounts.find(a=>a.id===rule.account_id)?.name??'Conto'):''}{rule.to_account_id?' → '+(accounts.find(a=>a.id===rule.to_account_id)?.name??'Conto'):''}</span></div><strong className={rule.type==='income'?'green':rule.type==='expense'?'red':'neutral'}>{rule.type==='income'?'+':rule.type==='expense'?'−':''}{formatAmount(Number(rule.amount),accounts.find(a=>a.id===rule.account_id)?.currency==='USD'?'USD':rule.currency??'EUR')}</strong><span className="scheduled-pill">Programmato</span></article>)}</div>
+}
+
+const hexToHsv=(hex:string):[number,number,number]=>{
+  const clean=hex.replace('#','');const n=parseInt(clean,16);const r=((n>>16)&255)/255,g=((n>>8)&255)/255,b=(n&255)/255
+  const max=Math.max(r,g,b),min=Math.min(r,g,b),delta=max-min
+  let h=0;if(delta){if(max===r)h=60*(((g-b)/delta)%6);else if(max===g)h=60*((b-r)/delta+2);else h=60*((r-g)/delta+4)}
+  return [(h+360)%360,max===0?0:delta/max,max]
+}
+const hsvToHex=(h:number,s:number,v:number)=>{
+  const c=v*s,x=c*(1-Math.abs((h/60)%2-1)),m=v-c
+  const [r,g,b]=h<60?[c,x,0]:h<120?[x,c,0]:h<180?[0,c,x]:h<240?[0,x,c]:h<300?[x,0,c]:[c,0,x]
+  return '#'+[r,g,b].map(n=>Math.round((n+m)*255).toString(16).padStart(2,'0')).join('')
+}
+function AccentColorPicker({value,onClose,onApply}:{value:string;onClose:()=>void;onApply:(color:string)=>void}) {
+  const initial=hexToHsv(value)
+  const [hue,setHue]=useState(initial[0]),[saturation,setSaturation]=useState(initial[1]),[brightness,setBrightness]=useState(initial[2]),[hex,setHex]=useState(value)
+  const color=hsvToHex(hue,saturation,brightness)
+  const updateWheel=(event:ReactPointerEvent<HTMLDivElement>)=>{
+    const rect=event.currentTarget.getBoundingClientRect(),dx=event.clientX-(rect.left+rect.width/2),dy=event.clientY-(rect.top+rect.height/2)
+    setHue((Math.atan2(dy,dx)*180/Math.PI+360)%360);setSaturation(Math.min(1,Math.hypot(dx,dy)/(rect.width/2)));setHex(hsvToHex((Math.atan2(dy,dx)*180/Math.PI+360)%360,Math.min(1,Math.hypot(dx,dy)/(rect.width/2)),brightness))
+  }
+  const choose=(next:string)=>{const [h,s,v]=hexToHsv(next);setHue(h);setSaturation(s);setBrightness(v);setHex(next)}
+  const presets=['#a6f06c','#58d6c5','#62b8ff','#8d83ff','#e875d8','#ff8a78','#ffc05f','#f3e76b','#e8edf5','#d96b87']
+  return <div className="dialog-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)onClose()}}><section className="dialog-card accent-dialog" role="dialog" aria-modal="true" aria-labelledby="accent-title">
+    <div className="panel-head"><div><p className="eyebrow">PERSONALIZZA</p><h2 id="accent-title">Colore d’accento</h2></div><button className="icon-btn" type="button" aria-label="Chiudi" onClick={onClose}><X size={17}/></button></div>
+    <p className="muted">Scegli un colore per pulsanti, selezioni e dettagli dell’app. La scelta resta salvata su questo dispositivo.</p>
+    <div className="accent-picker-layout"><div className="accent-wheel" role="slider" aria-label="Ruota per tonalità e saturazione" aria-valuetext={hex} onPointerDown={event=>{event.currentTarget.setPointerCapture(event.pointerId);updateWheel(event)}} onPointerMove={event=>{if(event.buttons===1)updateWheel(event)}}><span className="accent-wheel-marker" style={{left:`${50+Math.cos(hue*Math.PI/180)*saturation*50}%`,top:`${50+Math.sin(hue*Math.PI/180)*saturation*50}%`,background:color}}/></div><div className="accent-preview" style={{background:color,color:accentTextColor(color)}}><Palette size={20}/><b>Anteprima</b><span>Pulsanti e accenti</span></div></div>
+    <label className="accent-field-label" htmlFor="accent-brightness">Luminosità</label><input id="accent-brightness" className="accent-brightness" type="range" min="0.12" max="1" step="0.01" value={brightness} style={{'--brightness-color':hsvToHex(hue,saturation,1)} as CSSProperties} onChange={event=>{const next=Number(event.target.value);setBrightness(next);setHex(hsvToHex(hue,saturation,next))}}/>
+    <label className="accent-field-label" htmlFor="accent-hex">Codice colore</label><div className="accent-hex-row"><input id="accent-hex" value={hex} maxLength={7} spellCheck={false} onChange={event=>{const next=event.target.value.startsWith('#')?event.target.value:'#'+event.target.value;setHex(next);if(/^#[0-9a-fA-F]{6}$/.test(next)){const [h,s,v]=hexToHsv(next);setHue(h);setSaturation(s);setBrightness(v)}}}/><input aria-label="Apri selettore colore" type="color" value={/^#[0-9a-fA-F]{6}$/.test(hex)?hex:color} onChange={event=>choose(event.target.value)}/></div>
+    <div className="accent-presets-label">Colori rapidi</div><div className="accent-presets">{presets.map(preset=><button type="button" key={preset} aria-label={`Scegli ${preset}`} title={preset} onClick={()=>choose(preset)} style={{background:preset}}/>)}</div>
+    <div className="accent-actions"><button className="secondary" type="button" onClick={()=>choose('#a6f06c')}>Ripristina verde</button><button className="primary" type="button" disabled={!/^#[0-9a-fA-F]{6}$/.test(hex)} onClick={()=>{onApply(color);onClose()}}>Applica colore</button></div>
+  </section></div>
 }
