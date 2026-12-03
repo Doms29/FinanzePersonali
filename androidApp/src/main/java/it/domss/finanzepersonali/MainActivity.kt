@@ -36,7 +36,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.platform.LocalContext
 import com.google.gson.JsonObject
 import org.json.JSONArray
-import org.json.JSONObject
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.text.NumberFormat
@@ -57,7 +56,7 @@ private val Hairline = Color(0xFF29374D)
 private fun money(value: Double, currency: String = "EUR"): String = NumberFormat.getCurrencyInstance(Locale.ITALY).apply { this.currency = java.util.Currency.getInstance(if (currency == "USD") "USD" else "EUR") }.format(value)
 private data class FxQuote(val eurToUsd: Double, val date: String)
 private data class AppUpdate(val versionName: String, val versionCode: Int, val downloadUrl: String)
-private const val GITHUB_LATEST_RELEASE_API = "https://api.github.com/repos/Doms29/FinanzePersonali/releases/latest"
+private const val GITHUB_LATEST_APK_URL = "https://github.com/Doms29/FinanzePersonali/releases/latest/download/androidApp-release.apk"
 private const val GITHUB_RELEASES_PAGE = "https://github.com/Doms29/FinanzePersonali/releases/latest"
 private fun convertAmount(amount: Double, currency: String, target: String, quote: FxQuote?): Double? {
     if (amount == 0.0) return 0.0
@@ -77,28 +76,22 @@ private suspend fun fetchFxQuote(): FxQuote = withContext(Dispatchers.IO) {
     }
 }
 private suspend fun findAppUpdate(): AppUpdate? = withContext(Dispatchers.IO) {
-    val request = Request.Builder().url(GITHUB_LATEST_RELEASE_API)
-        .header("Accept", "application/vnd.github+json")
+    val request = Request.Builder().url(GITHUB_LATEST_APK_URL)
         .header("User-Agent", "FinanzePersonali-Android")
+        .head()
         .build()
-    OkHttpClient().newCall(request).execute().use { response ->
-        check(response.isSuccessful) { "Controllo aggiornamenti non riuscito (${response.code})." }
-        val release = JSONObject(response.body?.string().orEmpty())
-        val tag = release.optString("tag_name")
-        val versionMatch = Regex("^android-v(\\d+\\.\\d+\\.(\\d+))$").matchEntire(tag)
+    val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).build()
+    client.newCall(request).execute().use { response ->
+        check(response.code == 302) { "Controllo aggiornamenti non riuscito (${response.code})." }
+        val location = response.header("Location") ?: error("GitHub non ha indicato la versione APK disponibile.")
+        val target = Uri.parse(location)
+        check(target.scheme == "https" && target.host == "github.com") { "Il collegamento di aggiornamento non è valido." }
+        val versionMatch = Regex("^/Doms29/FinanzePersonali/releases/download/android-v(\\d+\\.\\d+\\.(\\d+))/androidApp-release\\.apk$")
+            .matchEntire(target.path.orEmpty())
             ?: return@withContext null
         val versionCode = versionMatch.groupValues[2].toIntOrNull() ?: return@withContext null
         if (versionCode <= BuildConfig.VERSION_CODE) return@withContext null
-        val assets = release.optJSONArray("assets") ?: return@withContext null
-        val apk = (0 until assets.length()).asSequence()
-            .map { assets.optJSONObject(it) }
-            .filterNotNull()
-            .firstOrNull { it.optString("name").endsWith(".apk", ignoreCase = true) }
-            ?: return@withContext null
-        val downloadUrl = apk.optString("browser_download_url")
-        val parsed = Uri.parse(downloadUrl)
-        check(parsed.scheme == "https" && parsed.host == "github.com") { "Il link APK non è valido." }
-        AppUpdate(versionMatch.groupValues[1], versionCode, downloadUrl)
+        AppUpdate(versionMatch.groupValues[1], versionCode, GITHUB_LATEST_APK_URL)
     }
 }
 
