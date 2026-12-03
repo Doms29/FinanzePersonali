@@ -1,9 +1,18 @@
 package it.domss.finanzepersonali
 
+import android.app.DownloadManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
+import android.os.Build
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -27,6 +36,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.platform.LocalContext
 import com.google.gson.JsonObject
 import org.json.JSONArray
+import org.json.JSONObject
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.text.NumberFormat
@@ -35,6 +45,8 @@ import java.time.YearMonth
 import java.util.Locale
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withContext
 
 private val Ink = Color(0xFF0B1220)
@@ -44,6 +56,9 @@ private val Muted = Color(0xFFA0AEC2)
 private val Hairline = Color(0xFF29374D)
 private fun money(value: Double, currency: String = "EUR"): String = NumberFormat.getCurrencyInstance(Locale.ITALY).apply { this.currency = java.util.Currency.getInstance(if (currency == "USD") "USD" else "EUR") }.format(value)
 private data class FxQuote(val eurToUsd: Double, val date: String)
+private data class AppUpdate(val versionName: String, val versionCode: Int, val downloadUrl: String)
+private const val GITHUB_LATEST_RELEASE_API = "https://api.github.com/repos/Doms29/FinanzePersonali/releases/latest"
+private const val GITHUB_RELEASES_PAGE = "https://github.com/Doms29/FinanzePersonali/releases/latest"
 private fun convertAmount(amount: Double, currency: String, target: String, quote: FxQuote?): Double? {
     if (amount == 0.0) return 0.0
     val source = if (currency == "USD") "USD" else "EUR"
@@ -59,6 +74,61 @@ private suspend fun fetchFxQuote(): FxQuote = withContext(Dispatchers.IO) {
         check(response.isSuccessful) { "Cambio online non disponibile." }
         val item = JSONArray(response.body?.string().orEmpty()).getJSONObject(0)
         FxQuote(item.getDouble("rate"), item.getString("date"))
+    }
+}
+private suspend fun findAppUpdate(): AppUpdate? = withContext(Dispatchers.IO) {
+    val request = Request.Builder().url(GITHUB_LATEST_RELEASE_API)
+        .header("Accept", "application/vnd.github+json")
+        .header("User-Agent", "FinanzePersonali-Android")
+        .build()
+    OkHttpClient().newCall(request).execute().use { response ->
+        check(response.isSuccessful) { "Controllo aggiornamenti non riuscito (${response.code})." }
+        val release = JSONObject(response.body?.string().orEmpty())
+        val tag = release.optString("tag_name")
+        val versionMatch = Regex("^android-v(\\d+\\.\\d+\\.(\\d+))$").matchEntire(tag)
+            ?: return@withContext null
+        val versionCode = versionMatch.groupValues[2].toIntOrNull() ?: return@withContext null
+        if (versionCode <= BuildConfig.VERSION_CODE) return@withContext null
+        val assets = release.optJSONArray("assets") ?: return@withContext null
+        val apk = (0 until assets.length()).asSequence()
+            .map { assets.optJSONObject(it) }
+            .filterNotNull()
+            .firstOrNull { it.optString("name").endsWith(".apk", ignoreCase = true) }
+            ?: return@withContext null
+        val downloadUrl = apk.optString("browser_download_url")
+        val parsed = Uri.parse(downloadUrl)
+        check(parsed.scheme == "https" && parsed.host == "github.com") { "Il link APK non è valido." }
+        AppUpdate(versionMatch.groupValues[1], versionCode, downloadUrl)
+    }
+}
+
+private suspend fun downloadUpdateApk(context: Context, update: AppUpdate): Uri = withContext(Dispatchers.IO) {
+    val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+    val request = DownloadManager.Request(Uri.parse(update.downloadUrl))
+        .setTitle("Finanze Personali ${update.versionName}")
+        .setDescription("Download dell’aggiornamento")
+        .setMimeType("application/vnd.android.package-archive")
+        .setAllowedOverMetered(true)
+        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+        .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, "FinanzePersonali-${update.versionName}.apk")
+    val downloadId = manager.enqueue(request)
+    withTimeout(20 * 60 * 1000L) {
+        while (true) {
+            val cursor = manager.query(DownloadManager.Query().setFilterById(downloadId))
+            val result = cursor?.use {
+                if (!it.moveToFirst()) null else Pair(
+                    it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)),
+                    it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
+                )
+            }
+            when (result?.first) {
+                DownloadManager.STATUS_SUCCESSFUL -> return@withTimeout manager.getUriForDownloadedFile(downloadId)
+                    ?: error("Download completato ma file APK non trovato.")
+                DownloadManager.STATUS_FAILED -> error("Download APK non riuscito (codice ${result.second}).")
+            }
+            delay(700)
+        }
+        error("Download APK non riuscito.")
     }
 }
 private fun JsonObject.s(key: String, fallback: String = "") = get(key)?.takeUnless { it.isJsonNull }?.asString ?: fallback
@@ -380,7 +450,10 @@ private fun Dashboard(data: FinanceData, allowance: Allowance, displayCurrency: 
 @Composable private fun OtherPages(page: String, data: FinanceData, displayCurrency: String, quote: FxQuote?, hasUnavailableFx: Boolean, modifier: Modifier, onPage: (String) -> Unit, onAddSaving: (JsonObject) -> Unit, onEdit: (String, JsonObject) -> Unit, onDelete: (String, JsonObject) -> Unit) {
     val pages = listOf("Ricorrenze", "Obiettivi", "Report", "Scadenze", "Categorie")
     if (page == "Altro" || page !in pages) {
-        LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { items(pages) { label -> Card(onClick = { onPage(label) }, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) { Row(Modifier.fillMaxWidth().padding(18.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text(label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold); Icon(Icons.Default.ChevronRight, null, tint = Mint) } } } }
+        LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item { AppUpdateCenter() }
+            items(pages) { label -> Card(onClick = { onPage(label) }, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) { Row(Modifier.fillMaxWidth().padding(18.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text(label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold); Icon(Icons.Default.ChevronRight, null, tint = Mint) } } }
+        }
         return
     }
     when (page) {
@@ -389,6 +462,104 @@ private fun Dashboard(data: FinanceData, allowance: Allowance, displayCurrency: 
         "Report" -> ReportScreen(data, displayCurrency, quote, modifier)
         "Scadenze" -> { val rows = data.recurring.filter { it.b("active") }.sortedBy { it.s("next_due") }; if (rows.isEmpty()) EmptyState("Nessuna ricorrenza", "Le prossime ricorrenze appariranno qui.", modifier) else LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { items(rows, key = { it.s("id") }) { r -> SimpleRow(r.s("description"), "Prossima ricorrenza: ${formatDate(r.s("next_due"))}", money(r.d("amount"), currencyForAccount(data, r.s("account_id").ifBlank { null }, r.s("currency", "EUR"))), r.s("type") == "income", onEdit = { onEdit("recurring_rules", r) }, onDelete = { onDelete("recurring_rules", r) }) } } }
         "Categorie" -> if (data.categories.isEmpty()) EmptyState("Nessuna categoria", "Aggiungi categorie per organizzare i movimenti.", modifier) else LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) { items(data.categories, key = { it.s("id") }) { c -> SimpleRow(c.s("name"), c.s("kind"), "", false, onEdit = { onEdit("categories", c) }, onDelete = { onDelete("categories", c) }) } }
+    }
+}
+
+@Composable private fun AppUpdateCenter() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var update by remember { mutableStateOf<AppUpdate?>(null) }
+    var checked by remember { mutableStateOf(false) }
+    var checking by remember { mutableStateOf(false) }
+    var downloading by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("") }
+    var pendingInstallUri by remember { mutableStateOf<Uri?>(null) }
+
+    fun openInstaller(uri: Uri) {
+        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+    }
+
+    val installPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        val uri = pendingInstallUri
+        if (uri != null && (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || context.packageManager.canRequestPackageInstalls())) {
+            runCatching { openInstaller(uri) }.onFailure { status = "Impossibile aprire l’installazione: ${it.message ?: "errore sconosciuto"}" }
+        } else if (uri != null) {
+            status = "Consenti a Finanze Personali di installare l’APK, poi tocca Installa aggiornamento."
+        }
+    }
+
+    fun installDownloadedApk(uri: Uri) {
+        pendingInstallUri = uri
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+            installPermissionLauncher.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")))
+        } else {
+            runCatching { openInstaller(uri) }.onFailure { status = "Impossibile aprire l’installazione: ${it.message ?: "errore sconosciuto"}" }
+        }
+    }
+
+    fun checkForUpdate() {
+        if (checking) return
+        checking = true
+        status = "Controllo aggiornamenti…"
+        scope.launch {
+            runCatching { findAppUpdate() }
+                .onSuccess { found ->
+                    update = found
+                    checked = true
+                    status = if (found == null) "L’app è aggiornata (${BuildConfig.VERSION_NAME})." else "È disponibile la versione ${found.versionName}."
+                }
+                .onFailure { status = it.message ?: "Controllo aggiornamenti non riuscito." }
+            checking = false
+        }
+    }
+
+    fun downloadAndInstall() {
+        val available = update ?: return
+        if (downloading) return
+        downloading = true
+        status = "Download dell’APK in corso…"
+        scope.launch {
+            runCatching { downloadUpdateApk(context, available) }
+                .onSuccess { uri ->
+                    status = "Download completato. Apertura installazione…"
+                    installDownloadedApk(uri)
+                }
+                .onFailure { status = it.message ?: "Download non riuscito. Riprova." }
+            downloading = false
+        }
+    }
+
+    LaunchedEffect(Unit) { checkForUpdate() }
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.SystemUpdate, null, tint = Mint)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Aggiornamenti app", fontWeight = FontWeight.SemiBold)
+                    Text("Versione installata ${BuildConfig.VERSION_NAME}", color = Muted, fontSize = 12.sp)
+                }
+            }
+            if (status.isNotBlank()) Text(status, color = if (update != null) Mint else Muted, fontSize = 13.sp)
+            if (downloading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Mint, trackColor = Hairline)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (update != null) Button(onClick = { pendingInstallUri?.let(::installDownloadedApk) ?: downloadAndInstall() }, enabled = !downloading, colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Ink)) {
+                    Icon(Icons.Default.Download, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (downloading) "Download…" else if (pendingInstallUri != null) "Installa aggiornamento" else "Scarica e installa ${update!!.versionName}")
+                }
+                OutlinedButton(onClick = ::checkForUpdate, enabled = !checking && !downloading) {
+                    Icon(Icons.Default.Refresh, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (checked) "Ricontrolla" else "Controlla")
+                }
+            }
+            TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GITHUB_RELEASES_PAGE))) }) {
+                Text("Apri pagina release", color = Muted, fontSize = 12.sp)
+            }
+        }
     }
 }
 
