@@ -6,7 +6,7 @@ type InstallPrompt = Event & {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>
 }
 
-type Release = { assets?: Array<{ name: string; browser_download_url: string }> }
+type Release = { assets?: Array<{ name: string; label?: string | null; browser_download_url: string }> }
 type InstallPlatform = 'ios' | 'android' | null
 
 const RELEASE_API = 'https://api.github.com/repos/Doms29/FinanzePersonali/releases/latest'
@@ -44,7 +44,7 @@ export function InstallCard() {
         .then(response => response.ok ? response.json() as Promise<Release> : null)
         .then(release => {
           if (!active) return
-          const asset = release?.assets?.find(item => item.name === 'FinanzePersonali.apk')
+          const asset = release?.assets?.find(item => item.name === 'FinanzePersonali.apk' || item.label === 'FinanzePersonali.apk')
           setApkUrl(asset?.browser_download_url ?? null)
           setApkChecked(true)
         })
