@@ -9,7 +9,7 @@ import {
 import { biometricLabel, detectDevice, deviceName, formatPasskeyDate, hasPlatformAuthenticator, isPasskeySupported, passkeyErrorMessage } from './lib/passkeys'
 import { isConfigured, supabase } from './lib/supabase'
 import { errorMessage } from './lib/errorMessage'
-import { addInterval, recurringDatesInMonth } from './lib/recurringDates'
+import { recurringDatesInMonth } from './lib/recurringDates'
 import { parseEuroAmount } from './lib/money'
 import { calculateAccountBalance } from './lib/accountBalance'
 import { calculateMonthlyForecast } from './lib/monthlyForecast'
@@ -408,21 +408,15 @@ export default function App() {
     setBusy(true);setError('')
     let generated=0
     try{
-      for(const rule of recurring.filter(r=>r.active&&r.next_due<=today())){
-        let due=rule.next_due, count=0
-        while(due<=today()&&count<36&&(!rule.end_date||due<=rule.end_date)){
-          const existing=await supabase.from('transactions').select('id').eq('recurring_rule_id',rule.id).eq('occurred_on',due).maybeSingle()
-          if(existing.error)throw existing.error
-          if(!existing.data){
-            const category=categories.find(c=>c.name.toLocaleLowerCase('it')===rule.category?.toLocaleLowerCase('it')&&(c.kind===rule.type||c.kind==='both'))
-            const ins=await supabase.from('transactions').insert({user_id:session.user.id,description:rule.description,amount:rule.amount,currency:accountCurrency(rule.account_id,rule.currency),type:rule.type,category:rule.category,category_id:category?.id??null,account_id:rule.account_id,to_account_id:rule.to_account_id,recurring_rule_id:rule.id,occurred_on:due})
-            if(ins.error&&ins.error.code!=='23505')throw ins.error
-            if(!ins.error)generated++
-          }
-          due=addInterval(due,rule.frequency,rule.day_of_month||1,rule.interval_count??1);count++
-        }
-        const upd=await supabase.from('recurring_rules').update({next_due:due,last_generated_on:today(),active:!rule.end_date||due<=rule.end_date}).eq('id',rule.id)
-        if(upd.error)throw upd.error
+      // La generazione avviene sul server (funzione SQL generate_due_recurring), la stessa usata
+      // dall'app Android e dal job orario: qui la richiediamo subito, senza attendere il job.
+      // La funzione crea al massimo 36 movimenti per regola a chiamata: si ripete finché serve.
+      for(let round=0;round<10;round++){
+        const {data,error}=await supabase.rpc('generate_due_recurring')
+        if(error)throw error
+        const created=Number(data)||0
+        generated+=created
+        if(created===0)break
       }
       setNotice(generated?(`Generati ${generated} movimenti ricorrenti.`):'Non ci sono movimenti ricorrenti da generare oggi.')
       await loadAll()

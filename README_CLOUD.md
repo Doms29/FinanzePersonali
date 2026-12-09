@@ -25,6 +25,11 @@ Stato del progetto configurato: `0001_initial_schema.sql` è già stata eseguita
 - Registrazione e accesso tramite email e password con Supabase Auth; conferma email al primo accesso.
 - Accesso biometrico con passkey (Face ID su iPhone, impronta o volto su Android, Touch ID, Windows Hello): si attiva da **Impostazioni → Accesso biometrico** dopo aver effettuato l'accesso con email e password; nella stessa pagina si vedono e si rimuovono i dispositivi abilitati.
 
+## Ricorrenze generate dal server
+- La funzione SQL `public.generate_due_recurring()` (migrazione `20261209160000_server_recurring_generation.sql`) crea i movimenti ricorrenti in scadenza e aggiorna `next_due`: è l'unica logica, usata dal sito, dall'app Android e dal job `pg_cron` `generate-due-recurring` (ogni ora, minuto 5, fuso Europe/Rome).
+- Chiamata da un utente lavora solo sui suoi dati (`SECURITY INVOKER` + RLS); chiamata dal job elabora tutti gli utenti. Massimo 36 movimenti per regola a chiamata; l'indice `transactions_recurring_once_uidx` impedisce i doppioni.
+- Il calcolo delle date (`recurring_next_date`) coincide con `src/lib/recurringDates.ts` e `RecurringDates.kt`, che restano per le previsioni e il calendario.
+
 ## Accesso biometrico (passkey)
 - Usa le passkey di Supabase Auth (`supabase.auth.registerPasskey()`, `signInWithPasskey()`, `passkey.list()/update()/delete()`), quindi richiede `@supabase/supabase-js` 2.105 o successivo. La funzione è in beta su Supabase.
 - Configurazione Supabase: Dashboard → Authentication → Passkeys attivo, Relying Party ID `finanzepersonali-domss.vercel.app`, origine `https://finanzepersonali-domss.vercel.app`.

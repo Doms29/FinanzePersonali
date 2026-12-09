@@ -134,55 +134,16 @@ class SupabaseRepository(context: Context) {
         return FinanceData(accounts, transactions, recurring, goals, categories)
     }
 
+    /**
+     * Chiede al server di creare i movimenti ricorrenti in scadenza (funzione SQL
+     * generate_due_recurring, la stessa usata dal sito e dal job orario).
+     * Restituisce true se sono stati creati movimenti, così il chiamante ricarica i dati.
+     */
+    @Suppress("UNUSED_PARAMETER")
     suspend fun generateDueMovements(session: CloudSession, data: FinanceData): Boolean {
-        val today = LocalDate.now()
         val token = validSession(session).accessToken
-        var changed = false
-        for (rule in data.recurring.filter { it.get("active")?.asBoolean == true && it.get("next_due")?.asString.orEmpty() <= today.toString() }) {
-            var due = runCatching { LocalDate.parse(rule.get("next_due").asString) }.getOrNull() ?: continue
-            var generated = 0
-            while (!due.isAfter(today) && generated < 36) {
-                val end = rule.get("end_date")?.takeUnless { it.isJsonNull }?.asString
-                if (!end.isNullOrBlank() && due.isAfter(LocalDate.parse(end))) break
-                val date = due.toString()
-                val alreadyExists = data.transactions.any { it.get("recurring_rule_id")?.asString == rule.get("id").asString && it.get("occurred_on")?.asString == date }
-                if (!alreadyExists) {
-                    val categoryName = rule.get("category")?.takeUnless { it.isJsonNull }?.asString
-                    val kind = rule.get("type").asString
-                    val categoryId = data.categories.firstOrNull {
-                        it.get("name")?.asString.equals(categoryName, ignoreCase = true) && it.get("kind")?.asString in listOf(kind, "both")
-                    }?.get("id")?.asString
-                    val tx = JsonObject().apply {
-                        addProperty("user_id", session.userId)
-                        addProperty("description", rule.get("description").asString)
-                        addProperty("amount", rule.get("amount").asDouble)
-                        addProperty("type", kind)
-                        rule.get("currency")?.takeUnless { it.isJsonNull }?.asString?.let { addProperty("currency", it) }
-                        if (categoryName == null) add("category", null) else addProperty("category", categoryName)
-                        if (categoryId == null) add("category_id", null) else addProperty("category_id", categoryId)
-                        rule.get("account_id")?.let { add("account_id", it) }
-                        rule.get("to_account_id")?.let { add("to_account_id", it) }
-                        addProperty("recurring_rule_id", rule.get("id").asString)
-                        addProperty("occurred_on", date)
-                    }
-                    call("/rest/v1/transactions", "POST", token, tx, mapOf("Prefer" to "return=minimal"))
-                    changed = true
-                }
-                due = nextRecurringDate(due, rule.get("frequency").asString,
-                    rule.get("day_of_month")?.takeUnless { it.isJsonNull }?.asInt ?: 1,
-                    rule.get("interval_count")?.takeUnless { it.isJsonNull }?.asInt ?: 1)
-                generated++
-            }
-            val end = rule.get("end_date")?.takeUnless { it.isJsonNull }?.asString
-            val active = end.isNullOrBlank() || !due.isAfter(LocalDate.parse(end))
-            update(session, "recurring_rules", rule.get("id").asString, JsonObject().apply {
-                addProperty("next_due", due.toString())
-                addProperty("last_generated_on", today.toString())
-                addProperty("active", active)
-            })
-            changed = true
-        }
-        return changed
+        val created = call("/rest/v1/rpc/generate_due_recurring", "POST", token, JsonObject()).trim().toIntOrNull() ?: 0
+        return created > 0
     }
 
     suspend fun insert(session: CloudSession, table: String, values: JsonObject) {
