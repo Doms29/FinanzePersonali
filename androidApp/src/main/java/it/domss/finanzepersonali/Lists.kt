@@ -17,11 +17,62 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.gson.JsonObject
 import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 
-@Composable internal fun MovementList(data: FinanceData, modifier: Modifier, onEdit: (JsonObject) -> Unit, onDelete: (JsonObject) -> Unit) {
-    if (data.transactions.isEmpty()) EmptyState("Nessun movimento", "Aggiungi entrate e uscite con il pulsante +.", modifier)
-    else LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) { items(data.transactions, key = { it.s("id") }) { TransactionRow(it, data, onEdit = { onEdit(it) }, onDelete = { onDelete(it) }) } }
+@Composable internal fun MovementList(data: FinanceData, filters: TxFilters, onFilters: (TxFilters) -> Unit, modifier: Modifier, onEdit: (JsonObject) -> Unit, onDelete: (JsonObject) -> Unit) {
+    if (data.transactions.isEmpty()) { EmptyState("Nessun movimento", "Aggiungi entrate e uscite con il pulsante +.", modifier); return }
+    val rows = remember(data.transactions, filters) { filterTransactions(data.transactions, filters) }
+    Column(modifier) {
+        MovementFilterBar(data, filters, onFilters, rows.size)
+        if (rows.isEmpty()) EmptyState("Nessun movimento trovato", "Prova a cambiare la ricerca o i filtri.", Modifier.weight(1f))
+        else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) { items(rows, key = { it.s("id") }) { TransactionRow(it, data, onEdit = { onEdit(it) }, onDelete = { onDelete(it) }) } }
+    }
 }
+
+/** Ricerca e filtri come sul sito: testo, tipo, conto, mese, categoria. */
+@Composable private fun MovementFilterBar(data: FinanceData, filters: TxFilters, onFilters: (TxFilters) -> Unit, count: Int) {
+    val months = remember(data.transactions) { movementMonths(data.transactions) }
+    val legacy = remember(data.transactions) { legacyCategoryNames(data.transactions) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        OutlinedTextField(filters.search, { onFilters(filters.copy(search = it)) }, Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(14.dp),
+            placeholder = { Text("Cerca descrizione, categoria o note", color = Muted) },
+            leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) },
+            trailingIcon = { if (filters.search.isNotEmpty()) IconButton(onClick = { onFilters(filters.copy(search = "")) }) { Icon(Icons.Default.Close, "Cancella ricerca", tint = Muted) } })
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterMenu("Tipo", filters.type, listOf("all" to "Tutti i tipi", "income" to "Entrate", "expense" to "Uscite", "transfer" to "Giroconti")) { onFilters(filters.copy(type = it)) }
+            FilterMenu("Conto", filters.account, listOf("all" to "Tutti i conti") + data.accounts.map { it.s("id") to it.s("name") }) { onFilters(filters.copy(account = it)) }
+            FilterMenu("Mese", filters.month, listOf("all" to "Tutti i mesi") + months.map { it to fullMonthName(it) }) { onFilters(filters.copy(month = it)) }
+            FilterMenu("Categoria", filters.category, listOf("all" to "Tutte le categorie") + data.categories.map { it.s("id") to it.s("name") } + legacy.map { LEGACY_CATEGORY_PREFIX + it to "$it (storica)" }) { onFilters(filters.copy(category = it)) }
+        }
+        Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(if (count == 1) "1 movimento" else "$count movimenti", color = Muted, fontSize = 12.sp)
+            if (filters.isActive) TextButton(onClick = { onFilters(TxFilters()) }) { Text("Azzera filtri", color = Mint) }
+        }
+    }
+}
+
+@Composable private fun FilterMenu(label: String, selected: String, options: List<Pair<String, String>>, onSelect: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        FilterChip(selected = selected != "all", onClick = { open = true },
+            label = { Text(if (selected == "all") label else options.firstOrNull { it.first == selected }?.second ?: label, maxLines = 1) },
+            trailingIcon = { Icon(Icons.Default.ArrowDropDown, null, Modifier.size(18.dp)) })
+        DropdownMenu(open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 360.dp)) {
+            options.forEach { (value, text) ->
+                DropdownMenuItem(text = { Text(text) }, onClick = { onSelect(value); open = false },
+                    trailingIcon = { if (value == selected) Icon(Icons.Default.Check, null, tint = Mint) })
+            }
+        }
+    }
+}
+
+private fun fullMonthName(month: String): String = runCatching {
+    YearMonth.parse(month).format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ITALIAN)).replaceFirstChar { it.uppercase() }
+}.getOrDefault(month)
 
 @Composable internal fun TransactionRow(tx: JsonObject, data: FinanceData, onEdit: (() -> Unit)? = null, onDelete: (() -> Unit)? = null) {
     val income = tx.s("type") == "income"; val transfer = tx.s("type") == "transfer"

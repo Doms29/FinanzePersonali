@@ -7,6 +7,7 @@ import { calculateBudgetProgress } from '../src/lib/budgets.ts'
 import { categoryComparison, lastMonths, monthEndBalances, monthlyIncomeExpense } from '../src/lib/trends.ts'
 import { calculateSpendingAllowance } from '../src/lib/spendingAllowance.ts'
 import { formatCurrency } from '../src/lib/currency.ts'
+import { emptyTxFilters, filterTransactions } from '../src/lib/transactionFilters.ts'
 
 const load = name => JSON.parse(readFileSync(new URL(`../shared-tests/${name}`, import.meta.url), 'utf8'))
 const close = (actual, expected, label) => {
@@ -47,6 +48,16 @@ for (const c of load('money-format.json').cases) {
   test(`[condiviso] formato importi: ${c.name}`, () => {
     assert.equal(formatCurrency(c.amount, c.currency), c.expected)
   })
+}
+
+{
+  const fixture = load('transaction-filters.json')
+  for (const c of fixture.cases) {
+    test(`[condiviso] filtri movimenti: ${c.name}`, () => {
+      const rows = filterTransactions(fixture.transactions, { ...emptyTxFilters(), ...c.filters })
+      assert.deepEqual(rows.map(t => t.id), c.expected)
+    })
+  }
 }
 
 for (const c of load('spending-allowance.json').cases) {

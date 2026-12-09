@@ -1,0 +1,42 @@
+package it.domss.finanzepersonali
+
+import com.google.gson.JsonObject
+import java.util.Locale
+
+/**
+ * Filtri della lista movimenti: stessa regola del sito (src/lib/transactionFilters.ts),
+ * verificata dai casi condivisi in shared-tests/transaction-filters.json. "all" = nessun filtro.
+ */
+internal data class TxFilters(
+    val search: String = "",
+    val type: String = "all",
+    val account: String = "all",
+    val month: String = "all",
+    val category: String = "all",
+) {
+    val isActive: Boolean get() = this != TxFilters()
+}
+
+/** Prefisso per le categorie "storiche": movimenti con il solo nome della categoria, senza category_id. */
+internal const val LEGACY_CATEGORY_PREFIX = "legacy:"
+
+internal fun filterTransactions(rows: List<JsonObject>, filters: TxFilters): List<JsonObject> {
+    val term = filters.search.trim().lowercase(Locale.ITALIAN)
+    return rows.filter { t ->
+        (term.isEmpty() || listOf(t.s("description"), t.s("category"), t.s("notes")).any { it.lowercase(Locale.ITALIAN).contains(term) }) &&
+            (filters.type == "all" || t.s("type") == filters.type) &&
+            (filters.account == "all" || t.s("account_id") == filters.account || t.s("to_account_id") == filters.account) &&
+            (filters.month == "all" || t.s("occurred_on").startsWith(filters.month)) &&
+            (filters.category == "all" || t.s("category_id") == filters.category ||
+                (t.s("category_id").isEmpty() && filters.category.startsWith(LEGACY_CATEGORY_PREFIX) &&
+                    t.s("category") == filters.category.removePrefix(LEGACY_CATEGORY_PREFIX)))
+    }
+}
+
+/** Nomi delle categorie "storiche" presenti nei movimenti, in ordine alfabetico. */
+internal fun legacyCategoryNames(rows: List<JsonObject>): List<String> =
+    rows.filter { it.s("category_id").isEmpty() && it.s("category").isNotEmpty() }.map { it.s("category") }.distinct().sorted()
+
+/** Mesi (AAAA-MM) che hanno almeno un movimento, dal più recente. */
+internal fun movementMonths(rows: List<JsonObject>): List<String> =
+    rows.map { it.s("occurred_on").take(7) }.filter { it.length == 7 }.distinct().sortedDescending()

@@ -48,6 +48,8 @@ import { parseEuroAmount } from '../lib/money'
 import { recurringDatesInMonth } from '../lib/recurringDates'
 import { supabase } from '../lib/supabase'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { emptyTxFilters, filterTransactions } from '../lib/transactionFilters'
+import type { TxFilters } from '../lib/transactionFilters'
 
 /** Per quanto resta visibile l'avviso "Movimento eliminato · Annulla". */
 const UNDO_DELETE_MS = 6000
@@ -115,7 +117,7 @@ export function useFinanceApp() {
   const emptyBudget = () => ({ category_id: '', amount: '', currency: displayCurrency as Currency })
   const [budgetForm, setBudgetForm] = useState(emptyBudget)
   const [editingBudget, setEditingBudget] = useState<string | null>(null)
-  const [filters, setFilters] = useState({ search: '', type: 'all', account: 'all', month: 'all', category: 'all' })
+  const [filters, setFilters] = useState<TxFilters>(emptyTxFilters())
   const [reportMonth, setReportMonth] = useState(monthNow())
   const [importPreview, setImportPreview] = useState<ImportPreview | null>(null)
   const [importResult, setImportResult] = useState<{
@@ -1154,23 +1156,7 @@ export function useFinanceApp() {
     setImportBusy(false)
   }
 
-  const filtered = useMemo(
-    () =>
-      transactions.filter(t => {
-        const term = filters.search.trim().toLocaleLowerCase('it')
-        return (
-          (!term ||
-            [t.description, t.category ?? '', t.notes ?? ''].some(v => v.toLocaleLowerCase('it').includes(term))) &&
-          (filters.type === 'all' || t.type === filters.type) &&
-          (filters.account === 'all' || t.account_id === filters.account || t.to_account_id === filters.account) &&
-          (filters.month === 'all' || t.occurred_on.startsWith(filters.month)) &&
-          (filters.category === 'all' ||
-            t.category_id === filters.category ||
-            (!t.category_id && filters.category.startsWith('legacy:') && t.category === filters.category.slice(7)))
-        )
-      }),
-    [transactions, filters],
-  )
+  const filtered = useMemo(() => filterTransactions(transactions, filters), [transactions, filters])
   const reportRows = transactions.filter(t => t.occurred_on.startsWith(reportMonth))
   const reportIncome = reportRows
     .filter(t => t.type === 'income')

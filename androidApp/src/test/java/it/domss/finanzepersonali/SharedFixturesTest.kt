@@ -77,6 +77,17 @@ class SharedFixturesTest {
         }
     }
 
+    @Test fun transactionFilters() {
+        val file = listOf(File("../shared-tests/transaction-filters.json"), File("shared-tests/transaction-filters.json")).first { it.exists() }
+        val root = JsonParser.parseString(file.readText()).asJsonObject
+        val rows = root.get("transactions").objects()
+        for (c in root.get("cases").objects()) {
+            val f = c.getAsJsonObject("filters")
+            val filters = TxFilters(f.str("search") ?: "", f.str("type") ?: "all", f.str("account") ?: "all", f.str("month") ?: "all", f.str("category") ?: "all")
+            assertEquals(c.str("name"), c.getAsJsonArray("expected").map { it.asString }, filterTransactions(rows, filters).map { it.s("id") })
+        }
+    }
+
     @Test fun spendingAllowance() {
         for (c in load("spending-allowance.json")) {
             val name = c.str("name")
