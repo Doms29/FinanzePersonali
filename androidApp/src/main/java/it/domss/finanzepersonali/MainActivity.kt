@@ -103,6 +103,7 @@ internal fun FinanceApp(repo: SupabaseRepository) {
             scope.launch {
                 repo.logout(session)
                 session = null; data = FinanceData(); locked = false; lockMessage = ""
+                SpendingWidget.save(context, null)
             }
         }
 
@@ -191,6 +192,10 @@ internal fun FinanceApp(repo: SupabaseRepository) {
                 val computed = remember(data, displayCurrency, fxQuote) { calculateAllowance(data, displayCurrency, fxQuote) }
                 val budgetLines = remember(data, fxQuote) { budgetLinesFor(data, LocalDate.now().toString().take(7), fxQuote) }
                 val hasUnavailableFx = fxQuote == null && (computed.balance == null || (computed.payday != null && computed.reserved == null))
+                // Il widget "Puoi spendere" mostra l'ultimo valore calcolato qui (dopo il caricamento dei dati).
+                LaunchedEffect(computed, hasUnavailableFx, displayCurrency) {
+                    if (data.accounts.isNotEmpty()) SpendingWidget.save(context, widgetContent(computed, displayCurrency, hasUnavailableFx))
+                }
                 // Eliminazione immediata del movimento; per 6 secondi "Annulla" reinserisce la stessa riga (stesso id), come sul sito.
                 fun deleteMovement(tx: JsonObject) {
                     val active = session ?: return
@@ -235,7 +240,7 @@ internal fun FinanceApp(repo: SupabaseRepository) {
                                 listOf("EUR", "USD").forEach { currency -> FilterChip(selected = displayCurrency == currency, onClick = { displayCurrency = currency; context.getSharedPreferences("finance_display", 0).edit().putString("currency", currency).apply() }, label = { Text(currency) }, modifier = Modifier.padding(end = 4.dp)) }
                                 if (loading || fxLoading) CircularProgressIndicator(Modifier.size(18.dp), color = Mint, strokeWidth = 2.dp)
                                 IconButton(onClick = { refresh(); scope.launch { runCatching { fetchFxQuote() }.onSuccess { quote -> fxQuote = quote; fxPrefs.edit().putString("eur_usd", quote.eurToUsd.toString()).putString("date", quote.date).putLong("saved_at", System.currentTimeMillis()).apply() } } }) { Icon(Icons.Default.Sync, "Sincronizza e aggiorna cambio", tint = Muted) }
-                                IconButton(onClick = { scope.launch { repo.logout(session); session = null; data = FinanceData() } }) { Icon(Icons.Default.Logout, "Esci", tint = Muted) }
+                                IconButton(onClick = { scope.launch { repo.logout(session); session = null; data = FinanceData(); SpendingWidget.save(context, null) } }) { Icon(Icons.Default.Logout, "Esci", tint = Muted) }
                             }
                         }
                         if (fxQuote != null) Text("Cambio di riferimento · 1 EUR = ${String.format(Locale.ITALY, "%.4f", fxQuote!!.eurToUsd)} USD · ${fxQuote!!.date}", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(start = 20.dp, bottom = 4.dp))
@@ -246,7 +251,7 @@ internal fun FinanceApp(repo: SupabaseRepository) {
                             "Panoramica" -> Dashboard(data, computed, displayCurrency, hasUnavailableFx, Modifier.weight(1f), onOpen = { page = it }, onRefresh = { refresh() }, budgets = budgetLines)
                             "Movimenti" -> MovementList(data, Modifier.weight(1f), onEdit = { editingRecord = it; form = "Movimenti" }, onDelete = { deleteMovement(it) })
                             "Conti" -> AccountList(data, Modifier.weight(1f), onEdit = { editingRecord = it; form = "Conti" }, onDelete = { pendingDelete = DeleteTarget("accounts", it) })
-                            else -> OtherPages(page, data, displayCurrency, fxQuote, hasUnavailableFx, Modifier.weight(1f), onPage = { page = it }, onAddSaving = { savingGoal = it; savingAmount = "" }, onEdit = { table, item -> editingRecord = item; form = when (table) { "recurring_rules" -> "Ricorrenze"; "savings_goals" -> "Obiettivi"; "budgets" -> "Budget"; else -> "Categorie" } }, onDelete = { table, item -> pendingDelete = DeleteTarget(table, item) }, onAccentChange = { hex -> accentHexSetting = hex; accentPrefs.edit().putString("accent_hex", hex).apply() }, biometricEnabled = biometricEnabled, onBiometricChange = { setBiometric(it) }, budgetLines = budgetLines)
+                            else -> OtherPages(page, data, displayCurrency, fxQuote, hasUnavailableFx, Modifier.weight(1f), onPage = { page = it }, onAddSaving = { savingGoal = it; savingAmount = "" }, onEdit = { table, item -> editingRecord = item; form = when (table) { "recurring_rules" -> "Ricorrenze"; "savings_goals" -> "Obiettivi"; "budgets" -> "Budget"; else -> "Categorie" } }, onDelete = { table, item -> pendingDelete = DeleteTarget(table, item) }, onAccentChange = { hex -> accentHexSetting = hex; accentPrefs.edit().putString("accent_hex", hex).apply(); SpendingWidget.render(context) }, biometricEnabled = biometricEnabled, onBiometricChange = { setBiometric(it) }, budgetLines = budgetLines)
                         }
                     }
                 }

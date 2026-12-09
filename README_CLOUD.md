@@ -37,6 +37,7 @@ Stato del progetto configurato: `0001_initial_schema.sql` è già stata eseguita
 **App Android (`androidApp/src/main/java/it/domss/finanzepersonali/`)**
 - `MainActivity.kt`: avvio, sessione, blocco biometrico e navigazione; `Dashboard.kt`, `Lists.kt`, `ReportScreen.kt`, `BudgetUi.kt`, `Dialogs.kt`, `AuthScreens.kt`, `SettingsCards.kt`, `AppUpdates.kt`: schermate e componenti; `Theme.kt`, `Formatting.kt`: colori e formati.
 - Logica pura con test: `RecurringDates.kt`, `Budgets.kt`, `Trends.kt`, `NotificationChecks.kt`, `Backup.kt`; dati: `SupabaseRepository.kt`.
+- `SpendingWidget.kt`: widget "Puoi spendere" per la Home (layout `res/layout/widget_spending.xml`). Mostra l'ultimo valore calcolato dall'app e si aggiorna in background ogni 3 ore con la sessione salvata; all'uscita dall'account si svuota.
 
 ## Piattaforme (strada A)
 - **Telefono Android:** app nativa Kotlin/Compose (`androidApp/`), pubblicata come APK firmato a ogni modifica.
