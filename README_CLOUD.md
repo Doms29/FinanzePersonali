@@ -28,7 +28,7 @@ Stato del progetto configurato: `0001_initial_schema.sql` è già stata eseguita
 ## Struttura del codice
 **Sito (`src/`)**
 - `App.tsx`: accesso, intestazione, navigazione e finestre comuni.
-- `state/useFinanceApp.tsx`: stato, caricamento dei dati e azioni (salva, elimina, genera ricorrenze…); condiviso con le pagine tramite `state/FinanceContext.tsx` (`useFinance()`).
+- `state/useFinanceApp.tsx`: coordinatore che unisce le aree e le condivide con le pagine tramite `state/FinanceContext.tsx` (`useFinance()`). Ogni area ha il suo file in `state/`: `useMessages` (avvisi/errori), `usePreferences` (valuta, colore, cambio), `useAuth` (accesso, passkey), `useFinanceData` (caricamento dati e conversioni), `useSummaries` (riepiloghi, grafici, report, calendario, filtri), `useTransactionActions`, `useAccountActions`, `useRecurringActions`, `useGoalActions`, `useCategoryActions`, `useImportActions`.
 - `pages/*Page.tsx`: una pagina per scheda (Panoramica, Movimenti, Conti, Ricorrenze, Obiettivi, Report, Categorie, Scadenze, Importa, Impostazioni).
 - `components/`, `BudgetBars.tsx`, `TrendCharts.tsx`, `StatementImport.tsx`, `InstallCard.tsx`: componenti riutilizzati.
 - `lib/`: calcoli senza interfaccia (con test in `tests/`), `types.ts`: tipi dei dati, `lib/format.ts`: formati e valori iniziali dei moduli.
