@@ -65,7 +65,10 @@ internal fun EntryDialog(type: String, data: FinanceData, initial: JsonObject?, 
     var inputError by remember { mutableStateOf("") }
     // Movimento diviso su più categorie: righe vuote = una sola categoria.
     val initialHadSplits = initial?.get("splits")?.isJsonArray == true
-    var splitRows by remember(itemId) { mutableStateOf(initial?.let { validSplits(it) }?.map { SplitRow(it.category, plainAmountText(it.amount)) } ?: emptyList()) }
+    var splitRows by remember(itemId) {
+        val initialRows: List<SplitRow> = initial?.let { validSplits(it) }?.map { part -> SplitRow(part.category, plainAmountText(part.amount)) } ?: emptyList()
+        mutableStateOf(initialRows)
+    }
     // Scontrino (solo movimenti): foto nuova già ridotta, oppure rimozione di quella salvata.
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
