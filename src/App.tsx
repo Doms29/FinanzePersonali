@@ -56,6 +56,8 @@ function AppRoot() {
     deletedTx,
     undoDeleteTransaction,
     dismissDeletedTx,
+    receiptView,
+    setReceiptView,
     setError,
     goalSaving,
     setGoalSaving,
@@ -348,6 +350,31 @@ function AppRoot() {
           <button className="undo-close" onClick={dismissDeletedTx} aria-label="Chiudi">
             <X size={15} />
           </button>
+        </div>
+      )}
+
+      {receiptView && (
+        <div className="dialog-backdrop" onClick={() => setReceiptView(null)}>
+          <section
+            className="dialog-card receipt-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="receipt-title"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="panel-head">
+              <div>
+                <p className="eyebrow">SCONTRINO</p>
+                <h2 id="receipt-title">{receiptView.title}</h2>
+              </div>
+              <button className="icon-btn" onClick={() => setReceiptView(null)} aria-label="Chiudi" autoFocus>
+                <X size={16} />
+              </button>
+            </div>
+            <a href={receiptView.url} target="_blank" rel="noreferrer">
+              <img src={receiptView.url} alt={`Scontrino: ${receiptView.title}`} />
+            </a>
+          </section>
         </div>
       )}
 

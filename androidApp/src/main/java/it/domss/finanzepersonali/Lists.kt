@@ -23,13 +23,13 @@ import java.util.Locale
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 
-@Composable internal fun MovementList(data: FinanceData, filters: TxFilters, onFilters: (TxFilters) -> Unit, modifier: Modifier, onEdit: (JsonObject) -> Unit, onDelete: (JsonObject) -> Unit) {
+@Composable internal fun MovementList(data: FinanceData, filters: TxFilters, onFilters: (TxFilters) -> Unit, modifier: Modifier, onEdit: (JsonObject) -> Unit, onDelete: (JsonObject) -> Unit, onReceipt: (JsonObject) -> Unit = {}) {
     if (data.transactions.isEmpty()) { EmptyState("Nessun movimento", "Aggiungi entrate e uscite con il pulsante +.", modifier); return }
     val rows = remember(data.transactions, filters) { filterTransactions(data.transactions, filters) }
     Column(modifier) {
         MovementFilterBar(data, filters, onFilters, rows.size)
         if (rows.isEmpty()) EmptyState("Nessun movimento trovato", "Prova a cambiare la ricerca o i filtri.", Modifier.weight(1f))
-        else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) { items(rows, key = { it.s("id") }) { TransactionRow(it, data, onEdit = { onEdit(it) }, onDelete = { onDelete(it) }) } }
+        else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) { items(rows, key = { it.s("id") }) { TransactionRow(it, data, onEdit = { onEdit(it) }, onDelete = { onDelete(it) }, onReceipt = { onReceipt(it) }) } }
     }
 }
 
@@ -74,7 +74,7 @@ private fun fullMonthName(month: String): String = runCatching {
     YearMonth.parse(month).format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ITALIAN)).replaceFirstChar { it.uppercase() }
 }.getOrDefault(month)
 
-@Composable internal fun TransactionRow(tx: JsonObject, data: FinanceData, onEdit: (() -> Unit)? = null, onDelete: (() -> Unit)? = null) {
+@Composable internal fun TransactionRow(tx: JsonObject, data: FinanceData, onEdit: (() -> Unit)? = null, onDelete: (() -> Unit)? = null, onReceipt: (() -> Unit)? = null) {
     val income = tx.s("type") == "income"; val transfer = tx.s("type") == "transfer"
     val tint = if (income) Mint else if (transfer) Muted else Color(0xFFFF8288)
     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(17.dp)) {
@@ -82,6 +82,7 @@ private fun fullMonthName(month: String): String = runCatching {
             Icon(if (income) Icons.Default.ArrowDownward else if (transfer) Icons.Default.SwapHoriz else Icons.Default.ArrowUpward, null, tint = tint, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(13.dp)); Column(Modifier.weight(1f)) { Text(tx.s("description", "Movimento"), fontWeight = FontWeight.SemiBold); Text("${formatDate(tx.s("occurred_on"))} · ${tx.s("category", "Senza categoria")}" + tx.s("source_label").let { if (it.isBlank()) "" else " · $it" }, color = Muted, fontSize = 12.sp) }
             Text((if (income) "+" else if (transfer) "↔ " else "−") + money(tx.d("amount"), currencyForAccount(data, tx.s("account_id").ifBlank { null }, tx.s("currency", "EUR"))), color = tint, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            if (onReceipt != null && tx.s("receipt_path").isNotEmpty()) IconButton(onClick = onReceipt) { Icon(Icons.Default.ReceiptLong, "Vedi scontrino", tint = Muted) }
             if (onEdit != null) IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, "Modifica movimento", tint = Muted) }
             if (onDelete != null) IconButton(onClick = onDelete) { Icon(Icons.Default.DeleteOutline, "Elimina movimento", tint = Color(0xFFFF8288)) }
         }

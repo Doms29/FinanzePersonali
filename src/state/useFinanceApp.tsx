@@ -49,6 +49,7 @@ import { recurringDatesInMonth } from '../lib/recurringDates'
 import { supabase } from '../lib/supabase'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { emptyTxFilters, filterTransactions } from '../lib/transactionFilters'
+import { RECEIPTS_BUCKET, compressReceipt, newReceiptPath } from '../lib/receipts'
 import type { TxFilters } from '../lib/transactionFilters'
 
 /** Per quanto resta visibile l'avviso "Movimento eliminato · Annulla". */
@@ -87,7 +88,13 @@ export function useFinanceApp() {
   const [error, setErrorState] = useState('')
   const [notice, setNotice] = useState('')
   const [deletedTx, setDeletedTx] = useState<Tx | null>(null)
+  // Scontrino nel modulo movimento: file nuovo scelto, scontrino già salvato, richiesta di rimozione.
+  const [receiptFile, setReceiptFile] = useState<File | null>(null)
+  const [editingReceiptPath, setEditingReceiptPath] = useState<string | null>(null)
+  const [receiptRemoved, setReceiptRemoved] = useState(false)
+  const [receiptView, setReceiptView] = useState<{ url: string; title: string } | null>(null)
   const undoTimer = useRef<number | undefined>(undefined)
+  const pendingDeleted = useRef<Tx | null>(null)
   const setError = (message: string) => {
     setErrorState(message)
     if (message) setNotice('')
@@ -578,6 +585,7 @@ export function useFinanceApp() {
     setEditingTx(null)
     setShowTxForm(true)
     setTxForm({ ...emptyTx(), account_id: account?.id ?? '', currency: account?.currency === 'USD' ? 'USD' : 'EUR' })
+    resetReceiptForm(null)
     setError('')
     setNotice('')
   }
@@ -596,6 +604,7 @@ export function useFinanceApp() {
       to_account_id: t.to_account_id ?? '',
       notes: t.notes ?? '',
     })
+    resetReceiptForm(t.receipt_path ?? null)
     setError('')
     setNotice('')
     setTab('transactions')
@@ -622,7 +631,19 @@ export function useFinanceApp() {
     }
     setBusy(true)
     setError('')
+    let uploadedPath: string | null = null
     try {
+      // Prima si carica la foto nuova, poi si salva il movimento che la indica.
+      let receiptPath = receiptRemoved ? null : editingReceiptPath
+      if (receiptFile) {
+        const photo = await compressReceipt(receiptFile)
+        uploadedPath = newReceiptPath(session.user.id)
+        const upload = await supabase.storage
+          .from(RECEIPTS_BUCKET)
+          .upload(uploadedPath, photo, { contentType: 'image/jpeg', upsert: false })
+        if (upload.error) throw new Error(`Caricamento dello scontrino non riuscito: ${upload.error.message}`)
+        receiptPath = uploadedPath
+      }
       const selectedCategory = categories.find(c => c.id === txForm.category)
       const currency = txForm.account_id ? accountCurrency(txForm.account_id) : txForm.currency
       const payload = {
@@ -637,20 +658,41 @@ export function useFinanceApp() {
         account_id: txForm.account_id || null,
         to_account_id: txForm.type === 'transfer' ? txForm.to_account_id || null : null,
         notes: txForm.notes.trim() || null,
+        // Inviato solo se cambia: i movimenti senza scontrino non dipendono dalla colonna.
+        ...(receiptPath !== editingReceiptPath ? { receipt_path: receiptPath } : {}),
       }
       const result = editingTx
         ? await supabase.from('transactions').update(payload).eq('id', editingTx)
         : await supabase.from('transactions').insert({ ...payload, user_id: session.user.id })
       if (result.error) throw result.error
+      // Il file sostituito o rimosso non serve più.
+      if (editingReceiptPath && editingReceiptPath !== receiptPath) removeReceiptFile(editingReceiptPath)
       setNotice(editingTx ? 'Movimento aggiornato.' : 'Movimento salvato correttamente.')
       setTxForm(emptyTx())
+      resetReceiptForm(null)
       setEditingTx(null)
       setShowTxForm(false)
       await loadAll()
     } catch (e) {
+      if (uploadedPath) removeReceiptFile(uploadedPath)
       setError(errorMessage(e))
     }
     setBusy(false)
+  }
+  function resetReceiptForm(existingPath: string | null) {
+    setReceiptFile(null)
+    setReceiptRemoved(false)
+    setEditingReceiptPath(existingPath)
+  }
+  function removeReceiptFile(path: string) {
+    void supabase?.storage.from(RECEIPTS_BUCKET).remove([path])
+  }
+  /** Link firmato valido 2 minuti: il bucket è privato. */
+  async function openReceipt(path: string, title: string) {
+    if (!supabase) return
+    const { data, error } = await supabase.storage.from(RECEIPTS_BUCKET).createSignedUrl(path, 120)
+    if (error || !data) return setError(`Scontrino non disponibile: ${error?.message ?? 'errore sconosciuto'}`)
+    setReceiptView({ url: data.signedUrl, title: title || 'Scontrino' })
   }
   // Eliminazione immediata; per qualche secondo l'avviso "Annulla" reinserisce la stessa riga (stesso id).
   async function deleteTransaction(id: string) {
@@ -658,17 +700,27 @@ export function useFinanceApp() {
     const row = transactions.find(t => t.id === id)
     const { error } = await supabase.from('transactions').delete().eq('id', id)
     if (error) return setError(error.message)
-    window.clearTimeout(undoTimer.current)
+    finalizeDeletedTx()
     if (row) {
       setNotice('')
       setDeletedTx(row)
-      undoTimer.current = window.setTimeout(() => setDeletedTx(null), UNDO_DELETE_MS)
+      pendingDeleted.current = row
+      undoTimer.current = window.setTimeout(finalizeDeletedTx, UNDO_DELETE_MS)
     } else setNotice('Movimento eliminato.')
     await loadAll()
   }
-  async function undoDeleteTransaction() {
-    const row = deletedTx
+  /** Chiude l'avviso "Annulla": da qui l'eliminazione è definitiva e si cancella anche la foto dello scontrino. */
+  function finalizeDeletedTx() {
     window.clearTimeout(undoTimer.current)
+    const row = pendingDeleted.current
+    pendingDeleted.current = null
+    setDeletedTx(null)
+    if (row?.receipt_path) removeReceiptFile(row.receipt_path)
+  }
+  async function undoDeleteTransaction() {
+    const row = pendingDeleted.current
+    window.clearTimeout(undoTimer.current)
+    pendingDeleted.current = null
     setDeletedTx(null)
     if (!supabase || !row) return
     const { error } = await supabase.from('transactions').insert(row)
@@ -677,8 +729,7 @@ export function useFinanceApp() {
     await loadAll()
   }
   function dismissDeletedTx() {
-    window.clearTimeout(undoTimer.current)
-    setDeletedTx(null)
+    finalizeDeletedTx()
   }
   function backupJson() {
     const backup = {
@@ -1247,6 +1298,14 @@ export function useFinanceApp() {
     deletedTx,
     undoDeleteTransaction,
     dismissDeletedTx,
+    receiptFile,
+    setReceiptFile,
+    editingReceiptPath,
+    receiptRemoved,
+    setReceiptRemoved,
+    receiptView,
+    setReceiptView,
+    openReceipt,
     setError,
     txForm,
     setTxForm,

@@ -1,5 +1,5 @@
 import type { Currency } from '../lib/currency'
-import { Download, Plus, Search, X } from 'lucide-react'
+import { Camera, Download, Plus, ReceiptText, Search, X } from 'lucide-react'
 import { TransactionList } from '../components/TransactionList'
 import { emptyTx } from '../lib/format'
 import { useFinance } from '../state/FinanceContext'
@@ -26,7 +26,14 @@ export function TransactionsPage() {
     deleteTransaction,
     txCsv,
     filtered,
+    receiptFile,
+    setReceiptFile,
+    editingReceiptPath,
+    receiptRemoved,
+    setReceiptRemoved,
+    openReceipt,
   } = useFinance()
+  const hasSavedReceipt = Boolean(editingReceiptPath) && !receiptRemoved && !receiptFile
   return (
     <>
       <section className="page-section">
@@ -257,6 +264,58 @@ export function TransactionsPage() {
                   onChange={e => setTxForm({ ...txForm, notes: e.target.value })}
                   placeholder="Note facoltative"
                 />
+              </div>
+              <div className="field span-2">
+                <label htmlFor="tx-receipt">Scontrino (foto, facoltativa)</label>
+                <div className="receipt-field">
+                  {hasSavedReceipt ? (
+                    <>
+                      <span className="receipt-status">
+                        <ReceiptText size={15} /> Scontrino allegato
+                      </span>
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => editingReceiptPath && openReceipt(editingReceiptPath, txForm.description)}
+                      >
+                        Vedi
+                      </button>
+                      <button type="button" className="secondary" onClick={() => setReceiptRemoved(true)}>
+                        Rimuovi
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <label className="file-button receipt-pick" htmlFor="tx-receipt">
+                        <Camera size={15} /> {receiptFile ? 'Cambia foto' : 'Scatta o scegli foto'}
+                      </label>
+                      {receiptFile && <span className="receipt-status">{receiptFile.name}</span>}
+                      {(receiptFile || receiptRemoved) && (
+                        <button
+                          type="button"
+                          className="text-button"
+                          onClick={() => {
+                            setReceiptFile(null)
+                            setReceiptRemoved(false)
+                          }}
+                        >
+                          {receiptFile ? 'Togli foto' : 'Ripristina scontrino'}
+                        </button>
+                      )}
+                    </>
+                  )}
+                  <input
+                    id="tx-receipt"
+                    className="sr-only"
+                    type="file"
+                    accept="image/*"
+                    onChange={e => {
+                      const file = e.target.files?.[0] ?? null
+                      e.target.value = ''
+                      if (file) setReceiptFile(file)
+                    }}
+                  />
+                </div>
               </div>
               <div className="field span-2 form-actions">
                 <button className="primary" disabled={busy}>

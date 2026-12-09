@@ -51,6 +51,11 @@ Stato del progetto configurato: `0001_initial_schema.sql` è già stata eseguita
 - Chiamata da un utente lavora solo sui suoi dati (`SECURITY INVOKER` + RLS); chiamata dal job elabora tutti gli utenti. Massimo 36 movimenti per regola a chiamata; l'indice `transactions_recurring_once_uidx` impedisce i doppioni.
 - Il calcolo delle date (`recurring_next_date`) coincide con `src/lib/recurringDates.ts` e `RecurringDates.kt`, che restano per le previsioni e il calendario.
 
+## Foto degli scontrini
+- Migrazione `20261211090000_receipt_photos.sql`: colonna `transactions.receipt_path` e bucket Storage privato `receipts` (5 MB, solo immagini). Ogni utente legge e scrive solo nella cartella `<user_id>/`.
+- Sito (`src/lib/receipts.ts`) e Android (`Receipts.kt`) riducono la foto a 1600 px in JPEG prima di caricarla (senza dati EXIF/GPS); la foto si vede con un link firmato di 2 minuti (sito) o scaricandola con la sessione (Android).
+- La foto sostituita o rimossa viene cancellata dopo il salvataggio; quella di un movimento eliminato solo quando scade "Annulla". Se l'app si chiude prima, il file resta nel bucket (orfano, innocuo).
+
 ## Accesso biometrico (passkey)
 - Usa le passkey di Supabase Auth (`supabase.auth.registerPasskey()`, `signInWithPasskey()`, `passkey.list()/update()/delete()`), quindi richiede `@supabase/supabase-js` 2.105 o successivo. La funzione è in beta su Supabase.
 - Configurazione Supabase: Dashboard → Authentication → Passkeys attivo, Relying Party ID `finanzepersonali-domss.vercel.app`, origine `https://finanzepersonali-domss.vercel.app`.

@@ -168,6 +168,27 @@ class SupabaseRepository(context: Context) {
         call("/rest/v1/$table?id=eq.$id", "DELETE", validSession(session).accessToken)
     }
 
+    /** Foto degli scontrini nel bucket privato "receipts" (percorso "<user_id>/<nome>.jpg"). */
+    private suspend fun storage(path: String, method: String, session: CloudSession, body: ByteArray? = null): ByteArray = withContext(Dispatchers.IO) {
+        val builder = Request.Builder().url("$base/storage/v1/object/$path")
+            .header("apikey", BuildConfig.SUPABASE_ANON_KEY)
+            .header("Authorization", "Bearer ${validSession(session).accessToken}")
+        builder.method(method, body?.toRequestBody("image/jpeg".toMediaType()))
+        if (body != null) builder.header("x-upsert", "false")
+        http.newCall(builder.build()).execute().use { response ->
+            val bytes = response.body?.bytes() ?: ByteArray(0)
+            if (!response.isSuccessful) {
+                val message = runCatching { gson.fromJson(bytes.decodeToString(), JsonObject::class.java).get("message")?.asString }.getOrNull()
+                error(message ?: "Errore con la foto dello scontrino (${response.code}).")
+            }
+            bytes
+        }
+    }
+
+    suspend fun uploadReceipt(session: CloudSession, path: String, jpeg: ByteArray) { storage("$RECEIPTS_BUCKET/$path", "POST", session, jpeg) }
+    suspend fun downloadReceipt(session: CloudSession, path: String): ByteArray = storage("authenticated/$RECEIPTS_BUCKET/$path", "GET", session)
+    suspend fun deleteReceipt(session: CloudSession, path: String) { storage("$RECEIPTS_BUCKET/$path", "DELETE", session) }
+
     suspend fun requestPasswordReset(email: String) {
         call("/auth/v1/recover?redirect_to=https%3A%2F%2Ffinanzepersonali-domss.vercel.app", "POST",
             body = JsonObject().apply { addProperty("email", email.trim()) })

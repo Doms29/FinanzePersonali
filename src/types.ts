@@ -28,6 +28,7 @@ export type Tx = {
   notes: string | null
   external_id?: string | null
   source_label?: string | null
+  receipt_path?: string | null
 }
 export type Recurring = {
   id: string

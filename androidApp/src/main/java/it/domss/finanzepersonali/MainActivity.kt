@@ -27,6 +27,14 @@ import java.time.LocalDate
 import java.util.Locale
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import com.google.gson.JsonNull
 
 /** Per quanto resta visibile l'avviso "Movimento eliminato · Annulla" (come sul sito). */
 private const val UNDO_DELETE_MS = 6_000L
@@ -68,6 +76,8 @@ internal fun FinanceApp(repo: SupabaseRepository) {
         var editingRecord by remember { mutableStateOf<JsonObject?>(null) }
         var pendingDelete by remember { mutableStateOf<DeleteTarget?>(null) }
         var movementFilters by remember { mutableStateOf(TxFilters()) }
+        var pendingReceipt by remember { mutableStateOf(ReceiptChange()) }
+        var receiptViewer by remember { mutableStateOf<Pair<String, ImageBitmap>?>(null) }
         var savingGoal by remember { mutableStateOf<JsonObject?>(null) }
         var savingAmount by remember { mutableStateOf("") }
         var displayCurrency by remember { mutableStateOf(context.getSharedPreferences("finance_display", 0).getString("currency", "EUR") ?: "EUR") }
@@ -197,6 +207,20 @@ internal fun FinanceApp(repo: SupabaseRepository) {
                 LaunchedEffect(computed, hasUnavailableFx, displayCurrency) {
                     if (data.accounts.isNotEmpty()) SpendingWidget.save(context, widgetContent(computed, displayCurrency, hasUnavailableFx))
                 }
+                // Scarica la foto (bucket privato, con la sessione) e la mostra in una finestra.
+                fun showReceipt(path: String, title: String) {
+                    val active = session ?: return
+                    scope.launch {
+                        loading = true
+                        runCatching {
+                            val bytes = repo.downloadReceipt(active, path)
+                            withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) } ?: throw IllegalStateException("Foto non leggibile.")
+                        }
+                            .onSuccess { receiptViewer = title to it.asImageBitmap() }
+                            .onFailure { error = "Scontrino non disponibile: ${it.message ?: "errore sconosciuto"}" }
+                        loading = false
+                    }
+                }
                 // Eliminazione immediata del movimento; per 6 secondi "Annulla" reinserisce la stessa riga (stesso id), come sul sito.
                 fun deleteMovement(tx: JsonObject) {
                     val active = session ?: return
@@ -218,6 +242,9 @@ internal fun FinanceApp(repo: SupabaseRepository) {
                                 .onSuccess { data = it; banner = "Movimento ripristinato." }
                                 .onFailure { error = "Ripristino non riuscito: ${it.message ?: "errore sconosciuto"}" }
                             loading = false
+                        } else {
+                            // Eliminazione definitiva: si cancella anche la foto dello scontrino.
+                            tx.s("receipt_path").takeIf { it.isNotEmpty() }?.let { path -> runCatching { repo.deleteReceipt(active, path) } }
                         }
                     }
                 }
@@ -250,17 +277,24 @@ internal fun FinanceApp(repo: SupabaseRepository) {
                         if (banner.isNotBlank()) NoticeCard(banner, false) { banner = "" }
                         when (page) {
                             "Panoramica" -> Dashboard(data, computed, displayCurrency, hasUnavailableFx, Modifier.weight(1f), onOpen = { page = it }, onRefresh = { refresh() }, budgets = budgetLines)
-                            "Movimenti" -> MovementList(data, movementFilters, { movementFilters = it }, Modifier.weight(1f), onEdit = { editingRecord = it; form = "Movimenti" }, onDelete = { deleteMovement(it) })
+                            "Movimenti" -> MovementList(data, movementFilters, { movementFilters = it }, Modifier.weight(1f), onEdit = { editingRecord = it; form = "Movimenti" }, onDelete = { deleteMovement(it) }, onReceipt = { showReceipt(it.s("receipt_path"), it.s("description")) })
                             "Conti" -> AccountList(data, Modifier.weight(1f), onEdit = { editingRecord = it; form = "Conti" }, onDelete = { pendingDelete = DeleteTarget("accounts", it) })
                             else -> OtherPages(page, data, displayCurrency, fxQuote, hasUnavailableFx, Modifier.weight(1f), onPage = { page = it }, onAddSaving = { savingGoal = it; savingAmount = "" }, onEdit = { table, item -> editingRecord = item; form = when (table) { "recurring_rules" -> "Ricorrenze"; "savings_goals" -> "Obiettivi"; "budgets" -> "Budget"; else -> "Categorie" } }, onDelete = { table, item -> pendingDelete = DeleteTarget(table, item) }, onAccentChange = { hex -> accentHexSetting = hex; accentPrefs.edit().putString("accent_hex", hex).apply(); SpendingWidget.render(context) }, biometricEnabled = biometricEnabled, onBiometricChange = { setBiometric(it) }, budgetLines = budgetLines)
                         }
                     }
                 }
-                if (form != null) EntryDialog(form!!, data, editingRecord, onDismiss = { form = null; editingRecord = null }, onSave = { table, id, values ->
+                if (form != null) EntryDialog(form!!, data, editingRecord, onDismiss = { form = null; editingRecord = null }, onReceiptChange = { pendingReceipt = it }, onViewReceipt = { showReceipt(it, editingRecord?.s("description").orEmpty()) }, onSave = { table, id, values ->
                     val active = session ?: return@EntryDialog
+                    val receipt = if (table == "transactions") pendingReceipt else ReceiptChange()
+                    val oldReceipt = editingRecord?.s("receipt_path").orEmpty().takeIf { table == "transactions" && it.isNotEmpty() }
+                    pendingReceipt = ReceiptChange()
                     scope.launch {
                         loading = true
+                        var uploaded: String? = null
                         runCatching {
+                            // Prima si carica la foto nuova, poi si salva il movimento che la indica.
+                            receipt.newPhoto?.let { photo -> newReceiptPath(active.userId).also { path -> repo.uploadReceipt(active, path, photo); uploaded = path; values.addProperty("receipt_path", path) } }
+                            if (receipt.remove) values.add("receipt_path", JsonNull.INSTANCE)
                             if (id == null) repo.insert(active, table, values)
                             else {
                                 repo.update(active, table, id, values)
@@ -271,13 +305,24 @@ internal fun FinanceApp(repo: SupabaseRepository) {
                                     repo.updateCurrentMonthRecurringMovement(active, id, json("description" to values.s("description"), "amount" to values.d("amount"), "type" to movementType, "currency" to values.s("currency", "EUR"), "category" to categoryName, "category_id" to categoryId, "account_id" to values.s("account_id").ifBlank { null }, "to_account_id" to values.s("to_account_id").ifBlank { null }))
                                 }
                             }
+                            // Il file sostituito o rimosso non serve più.
+                            if (oldReceipt != null && receipt.changed) runCatching { repo.deleteReceipt(active, oldReceipt) }
                             repo.load(active)
                         }
                             .onSuccess { data = it; banner = if (id == null) "Salvato e sincronizzato." else "Modifiche salvate."; form = null; editingRecord = null }
-                            .onFailure { error = it.message ?: "Salvataggio non riuscito." }
+                            .onFailure { failure ->
+                                uploaded?.let { path -> runCatching { repo.deleteReceipt(active, path) } }
+                                error = failure.message ?: "Salvataggio non riuscito."
+                            }
                         loading = false
                     }
                 })
+                receiptViewer?.let { (title, image) ->
+                    AlertDialog(onDismissRequest = { receiptViewer = null }, containerColor = Panel,
+                        title = { Text(title.ifBlank { "Scontrino" }, fontWeight = FontWeight.Bold) },
+                        text = { Image(image, "Foto dello scontrino", Modifier.fillMaxWidth().heightIn(max = 520.dp), contentScale = ContentScale.Fit) },
+                        confirmButton = { TextButton(onClick = { receiptViewer = null }) { Text("Chiudi", color = Mint) } })
+                }
                 if (pendingDelete != null) DeleteDialog(pendingDelete!!, data, onDismiss = { pendingDelete = null }, onConfirm = { target ->
                     val id = target.item.s("id")
                     val blocksAccount = target.table == "accounts" && (data.accounts.size <= 1 || data.transactions.any { it.s("account_id") == id || it.s("to_account_id") == id } || data.recurring.any { it.s("account_id") == id || it.s("to_account_id") == id })

@@ -1,7 +1,8 @@
 import type { Account, Category, Recurring, Tx } from '../types'
 import type { Currency } from '../lib/currency'
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarClock, Pencil, Trash2 } from 'lucide-react'
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarClock, Pencil, ReceiptText, Trash2 } from 'lucide-react'
 import { dateLabel, kindLabel } from '../lib/format'
+import { useFinance } from '../state/FinanceContext'
 
 export function TransactionList({
   rows,
@@ -18,6 +19,7 @@ export function TransactionList({
   onDelete: (id: string) => void
   formatAmount: (amount: number, currency: Currency) => string
 }) {
+  const { openReceipt } = useFinance()
   if (rows.length === 0) return <div className="empty">Nessun movimento presente.</div>
   return (
     <div className="transaction-list">
@@ -52,6 +54,16 @@ export function TransactionList({
               )}
             </strong>
             <div className="row-actions">
+              {t.receipt_path && (
+                <button
+                  className="icon-btn"
+                  onClick={() => openReceipt(t.receipt_path!, label)}
+                  title="Vedi scontrino"
+                  aria-label={`Vedi scontrino di ${label}`}
+                >
+                  <ReceiptText size={14} />
+                </button>
+              )}
               <button
                 className="icon-btn"
                 onClick={() => onEdit(t)}

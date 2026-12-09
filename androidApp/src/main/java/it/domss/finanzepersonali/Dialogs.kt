@@ -16,6 +16,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.gson.JsonObject
 import java.time.LocalDate
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.Icons
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
 
 internal data class DeleteTarget(val table: String, val item: JsonObject)
 
@@ -33,7 +40,7 @@ internal data class DeleteTarget(val table: String, val item: JsonObject)
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-internal fun EntryDialog(type: String, data: FinanceData, initial: JsonObject?, onDismiss: () -> Unit, onSave: (String, String?, JsonObject) -> Unit) {
+internal fun EntryDialog(type: String, data: FinanceData, initial: JsonObject?, onDismiss: () -> Unit, onSave: (String, String?, JsonObject) -> Unit, onReceiptChange: (ReceiptChange) -> Unit = {}, onViewReceipt: (String) -> Unit = {}) {
     if (type == "Budget") { BudgetDialog(data, initial, onDismiss, onSave); return }
     val fields = when (type) { "Movimenti" -> "transactions"; "Conti" -> "accounts"; "Ricorrenze" -> "recurring_rules"; "Obiettivi" -> "savings_goals"; else -> "categories" }
     val itemId = initial?.s("id")
@@ -55,6 +62,26 @@ internal fun EntryDialog(type: String, data: FinanceData, initial: JsonObject?, 
     var active by remember(itemId) { mutableStateOf(initial?.b("active", true) ?: true) }
     var categoryOpen by remember { mutableStateOf(false) }
     var inputError by remember { mutableStateOf("") }
+    // Scontrino (solo movimenti): foto nuova già ridotta, oppure rimozione di quella salvata.
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val existingReceipt = initial?.s("receipt_path").orEmpty()
+    var receiptPhoto by remember(itemId) { mutableStateOf<ByteArray?>(null) }
+    var receiptRemoved by remember(itemId) { mutableStateOf(false) }
+    var receiptBusy by remember { mutableStateOf(false) }
+    var cameraUri by remember { mutableStateOf<Uri?>(null) }
+    fun usePhoto(uri: Uri?) {
+        if (uri == null) return
+        receiptBusy = true
+        scope.launch {
+            runCatching { compressReceipt(context, uri) }
+                .onSuccess { receiptPhoto = it; receiptRemoved = false }
+                .onFailure { inputError = it.message ?: "Foto non leggibile." }
+            receiptBusy = false
+        }
+    }
+    val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) usePhoto(cameraUri) }
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { usePhoto(it) }
     AlertDialog(onDismissRequest = onDismiss, containerColor = Panel, title = { Text("${if (itemId == null) "Nuovo" else "Modifica"} ${type.lowercase()}", fontWeight = FontWeight.Bold) }, text = {
         Column(Modifier.fillMaxWidth().heightIn(max = 570.dp).imePadding()) {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -75,6 +102,32 @@ internal fun EntryDialog(type: String, data: FinanceData, initial: JsonObject?, 
                 if (type == "Obiettivi") item { OutlinedTextField(targetDate, { targetDate = it }, Modifier.fillMaxWidth(), label = { Text("Data obiettivo (facoltativa, AAAA-MM-GG)") }, singleLine = true) }
                 if (type == "Categorie") item { Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("both" to "Entrambe", "expense" to "Uscite", "income" to "Entrate").forEach { (value, label) -> FilterChip(selected = kind == value, onClick = { kind = value }, label = { Text(label, fontSize = 11.sp) }) } } }
                 if (type != "Categorie") item { OutlinedTextField(notes, { notes = it }, Modifier.fillMaxWidth(), label = { Text("Note (facoltative)") }, minLines = 2) }
+                if (type == "Movimenti") item {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Scontrino (facoltativo)", color = Muted, fontSize = 12.sp)
+                        when {
+                            receiptBusy -> Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(16.dp), color = Mint, strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)); Text("Preparo la foto…", color = Muted, fontSize = 13.sp) }
+                            receiptPhoto != null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.ReceiptLong, null, tint = Mint, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                                Text("Foto pronta · ${receiptPhoto!!.size / 1024} KB", fontSize = 13.sp, modifier = Modifier.weight(1f))
+                                TextButton(onClick = { receiptPhoto = null }) { Text("Togli", color = Muted) }
+                            }
+                            existingReceipt.isNotEmpty() && !receiptRemoved -> Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.ReceiptLong, null, tint = Mint, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                                Text("Scontrino allegato", fontSize = 13.sp, modifier = Modifier.weight(1f))
+                                TextButton(onClick = { onViewReceipt(existingReceipt) }) { Text("Vedi", color = Mint) }
+                                TextButton(onClick = { receiptRemoved = true }) { Text("Rimuovi", color = Color(0xFFFF8288)) }
+                            }
+                        }
+                        if (!receiptBusy && receiptPhoto == null && (existingReceipt.isEmpty() || receiptRemoved)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { receiptCameraUri(context).also { cameraUri = it; takePicture.launch(it) } }) { Icon(Icons.Default.PhotoCamera, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Scatta") }
+                                OutlinedButton(onClick = { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Icon(Icons.Default.Image, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Galleria") }
+                            }
+                            if (receiptRemoved) TextButton(onClick = { receiptRemoved = false }) { Text("Tieni lo scontrino salvato", color = Muted) }
+                        }
+                    }
+                }
                 if (inputError.isNotBlank()) item { Text(inputError, color = Color(0xFFFF8288), fontSize = 13.sp) }
             }
         }
@@ -98,6 +151,7 @@ internal fun EntryDialog(type: String, data: FinanceData, initial: JsonObject?, 
             "savings_goals" -> json("name" to name.trim(), "currency" to currency, "target_amount" to value, "current_amount" to (goalCurrent.replace(',', '.').toDoubleOrNull() ?: 0.0), "target_date" to targetDate.ifBlank { null }, "notes" to notes.trim())
             else -> json("name" to name.trim(), "kind" to kind, "color" to (initial?.s("color", "#9aa7b8") ?: "#9aa7b8"))
         }
+        if (fields == "transactions") onReceiptChange(ReceiptChange(receiptPhoto, receiptRemoved && receiptPhoto == null))
         onSave(fields, itemId, payload)
-    }) { Text("Salva", color = Mint, fontWeight = FontWeight.Bold) } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla", color = Muted) } })
+    }, enabled = !receiptBusy) { Text("Salva", color = Mint, fontWeight = FontWeight.Bold) } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla", color = Muted) } })
 }
