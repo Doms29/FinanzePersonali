@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -732,16 +733,17 @@ private fun Dashboard(data: FinanceData, allowance: Allowance, displayCurrency: 
             }
             if (status.isNotBlank()) Text(status, color = if (update != null) Mint else Muted, fontSize = 13.sp)
             if (downloading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Mint, trackColor = Hairline)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (update != null) Button(onClick = { pendingInstallUri?.let(::installDownloadedApk) ?: downloadAndInstall() }, enabled = !downloading, colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = AccentForeground)) {
+            // Pulsanti uno sotto l'altro a tutta larghezza: affiancati, il testo lungo veniva compresso.
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (update != null) Button(onClick = { pendingInstallUri?.let(::installDownloadedApk) ?: downloadAndInstall() }, enabled = !downloading, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = AccentForeground)) {
                     Icon(Icons.Default.Download, null)
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (downloading) "Download…" else if (pendingInstallUri != null) "Installa aggiornamento" else "Scarica e installa ${update!!.versionName}")
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (downloading) "Download…" else if (pendingInstallUri != null) "Installa aggiornamento" else "Scarica e installa ${update!!.versionName}", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                OutlinedButton(onClick = ::checkForUpdate, enabled = !checking && !downloading) {
+                OutlinedButton(onClick = ::checkForUpdate, enabled = !checking && !downloading, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Default.Refresh, null)
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (checked) "Ricontrolla" else "Controlla")
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (checked) "Ricontrolla" else "Controlla", maxLines = 1)
                 }
             }
             TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GITHUB_RELEASES_PAGE))) }) {
