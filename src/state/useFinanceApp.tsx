@@ -50,6 +50,8 @@ import { supabase } from '../lib/supabase'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { emptyTxFilters, filterTransactions } from '../lib/transactionFilters'
 import { RECEIPTS_BUCKET, compressReceipt, newReceiptPath } from '../lib/receipts'
+import { expandSplits, largestPart, validSplits } from '../lib/splits'
+import type { TxSplit } from '../lib/splits'
 import type { TxFilters } from '../lib/transactionFilters'
 
 /** Per quanto resta visibile l'avviso "Movimento eliminato · Annulla". */
@@ -337,6 +339,16 @@ export function useFinanceApp() {
       })),
     [transactions, accounts, displayCurrency, currencyRate],
   )
+  // Per i calcoli per categoria: i movimenti divisi diventano una riga per parte (prima della conversione).
+  const categoryParts = useMemo(() => expandSplits(transactions), [transactions])
+  const convertedCategoryParts = useMemo(
+    () =>
+      categoryParts.map(t => ({
+        ...t,
+        amount: toDisplay(Number(t.amount), accountCurrency(t.account_id, t.currency)) ?? 0,
+      })),
+    [categoryParts, accounts, displayCurrency, currencyRate],
+  )
   const convertedRecurring = useMemo(
     () =>
       recurring.map(r => ({
@@ -361,7 +373,7 @@ export function useFinanceApp() {
   )
   const budgetTransactions = useMemo(
     () =>
-      transactions.map(t => ({
+      categoryParts.map(t => ({
         type: t.type,
         amount: Number(t.amount),
         currency: accountCurrency(t.account_id, t.currency),
@@ -369,7 +381,7 @@ export function useFinanceApp() {
         category_id: t.category_id,
         category: t.category,
       })),
-    [transactions, accounts],
+    [categoryParts, accounts],
   )
   const dashboardBudgets = useMemo(
     () =>
@@ -402,8 +414,8 @@ export function useFinanceApp() {
   )
   const trendEnd = trendMonths[trendMonths.length - 1]
   const trendCategories = useMemo(
-    () => categoryComparison(convertedTransactions, trendEnd, 6),
-    [convertedTransactions, trendEnd],
+    () => categoryComparison(convertedCategoryParts, trendEnd, 6),
+    [convertedCategoryParts, trendEnd],
   )
   const budgetCategories = categories.filter(c => c.kind === 'expense' || c.kind === 'both')
   const dashboardCategories = useMemo(
@@ -411,7 +423,7 @@ export function useFinanceApp() {
       Object.entries(
         hasUnavailableFx
           ? {}
-          : transactions
+          : categoryParts
               .filter(t => t.type === 'expense' && t.occurred_on.startsWith(dashboardMonth))
               .reduce<Record<string, number>>((acc, t) => {
                 const k = t.category || 'Senza categoria'
@@ -419,7 +431,7 @@ export function useFinanceApp() {
                 return acc
               }, {}),
       ).sort((a, b) => b[1] - a[1]),
-    [transactions, dashboardMonth, accounts, displayCurrency, currencyRate, hasUnavailableFx],
+    [categoryParts, dashboardMonth, accounts, displayCurrency, currencyRate, hasUnavailableFx],
   )
 
   async function login(e: FormEvent) {
@@ -603,6 +615,9 @@ export function useFinanceApp() {
       account_id: t.account_id ?? '',
       to_account_id: t.to_account_id ?? '',
       notes: t.notes ?? '',
+      splits: validSplits(t.splits, Number(t.amount), t.type)
+        ? t.splits.map(p => ({ category: p.category_id ?? `legacy:${p.category}`, amount: String(p.amount) }))
+        : [],
     })
     resetReceiptForm(t.receipt_path ?? null)
     setError('')
@@ -629,6 +644,29 @@ export function useFinanceApp() {
       )
       return
     }
+    // Movimento diviso: ogni parte ha categoria e importo, e la somma deve tornare con l'importo.
+    let splits: TxSplit[] | null = null
+    if (txForm.type !== 'transfer' && txForm.splits.length > 0) {
+      const parts = txForm.splits.map(row => {
+        const category = categories.find(c => c.id === row.category)
+        const legacy = row.category.startsWith('legacy:') ? row.category.slice('legacy:'.length) : ''
+        return {
+          category: category?.name ?? legacy,
+          category_id: category?.id ?? null,
+          amount: Math.round(Number(String(row.amount).replace(',', '.')) * 100) / 100,
+        }
+      })
+      if (parts.length < 2) return setError('Per dividere il movimento servono almeno due categorie.')
+      if (parts.some(p => !p.category || !(p.amount > 0)))
+        return setError('Scegli una categoria e un importo maggiore di zero per ogni parte.')
+      const partsTotal = parts.reduce((s, p) => s + p.amount, 0)
+      if (!validSplits(parts, Number(txForm.amount), txForm.type))
+        return setError(
+          `La somma delle parti (${euro(partsTotal, txForm.currency)}) deve essere uguale all’importo (${euro(Number(txForm.amount), txForm.currency)}).`,
+        )
+      splits = parts
+    }
+    const hadSplits = Boolean(editingTx && transactions.find(t => t.id === editingTx)?.splits)
     setBusy(true)
     setError('')
     let uploadedPath: string | null = null
@@ -646,15 +684,20 @@ export function useFinanceApp() {
       }
       const selectedCategory = categories.find(c => c.id === txForm.category)
       const currency = txForm.account_id ? accountCurrency(txForm.account_id) : txForm.currency
+      // Con le parti, le colonne classiche prendono la parte più grande (per le versioni vecchie delle app).
+      const main = splits ? largestPart(splits) : null
       const payload = {
         description: txForm.description.trim(),
         amount: Number(txForm.amount),
         currency,
         type: txForm.type,
         occurred_on: txForm.occurred_on,
-        category_id: selectedCategory?.id ?? null,
-        category:
-          selectedCategory?.name ?? (txForm.category === '__legacy__' ? txForm.categoryLegacy.trim() || null : null),
+        category_id: main ? (main.category_id ?? null) : (selectedCategory?.id ?? null),
+        category: main
+          ? main.category
+          : (selectedCategory?.name ??
+            (txForm.category === '__legacy__' ? txForm.categoryLegacy.trim() || null : null)),
+        ...(splits || hadSplits ? { splits } : {}),
         account_id: txForm.account_id || null,
         to_account_id: txForm.type === 'transfer' ? txForm.to_account_id || null : null,
         notes: txForm.notes.trim() || null,
@@ -1216,7 +1259,7 @@ export function useFinanceApp() {
     .filter(t => t.type === 'expense')
     .reduce((s, t) => s + (toDisplay(Number(t.amount), accountCurrency(t.account_id, t.currency)) ?? 0), 0)
   const categoryTotals = Object.entries(
-    reportRows
+    expandSplits(reportRows)
       .filter(t => t.type !== 'transfer')
       .reduce<Record<string, number>>((a, t) => {
         const k = t.category || 'Senza categoria'

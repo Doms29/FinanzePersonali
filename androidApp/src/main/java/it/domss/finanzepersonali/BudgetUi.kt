@@ -20,7 +20,7 @@ import java.util.Locale
 internal fun budgetLinesFor(data: FinanceData, month: String, quote: FxQuote?): List<BudgetLine> = calculateBudgetProgress(
     data.budgets.map { BudgetInput(it.s("id"), it.s("category_id"), it.d("amount"), it.s("currency", "EUR")) },
     data.categories.associate { it.s("id") to it.s("name") },
-    data.transactions.map { BudgetTx(it.s("type"), it.d("amount"), currencyForAccount(data, it.s("account_id").ifBlank { null }, it.s("currency", "EUR")), it.s("occurred_on"), it.s("category_id").ifBlank { null }, it.s("category").ifBlank { null }) },
+    expandSplits(data.transactions).map { BudgetTx(it.s("type"), it.d("amount"), currencyForAccount(data, it.s("account_id").ifBlank { null }, it.s("currency", "EUR")), it.s("occurred_on"), it.s("category_id").ifBlank { null }, it.s("category").ifBlank { null }) },
     month, quote?.eurToUsd,
 )
 

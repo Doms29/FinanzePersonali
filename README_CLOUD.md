@@ -56,6 +56,11 @@ Stato del progetto configurato: `0001_initial_schema.sql` è già stata eseguita
 - Sito (`src/lib/receipts.ts`) e Android (`Receipts.kt`) riducono la foto a 1600 px in JPEG prima di caricarla (senza dati EXIF/GPS); la foto si vede con un link firmato di 2 minuti (sito) o scaricandola con la sessione (Android).
 - La foto sostituita o rimossa viene cancellata dopo il salvataggio; quella di un movimento eliminato solo quando scade "Annulla". Se l'app si chiude prima, il file resta nel bucket (orfano, innocuo).
 
+## Movimenti divisi su più categorie
+- Migrazione `20261211120000_split_categories.sql`: colonna `transactions.splits` (JSON, 2-10 parti con categoria e importo, somma = importo), controllata da `valid_transaction_splits()`. Se un'app vecchia cambia importo o tipo senza toccare le parti, il trigger `transactions_clear_stale_splits` le toglie.
+- `category`/`category_id` restano valorizzate con la parte più grande. Saldi e totali usano l'importo del movimento; budget, report per categoria, confronto categorie e filtro usano le parti (`src/lib/splits.ts`, `Splits.kt`, casi in `shared-tests/split-categories.json`).
+- Non si dividono giroconti, ricorrenze e movimenti importati.
+
 ## Accesso biometrico (passkey)
 - Usa le passkey di Supabase Auth (`supabase.auth.registerPasskey()`, `signInWithPasskey()`, `passkey.list()/update()/delete()`), quindi richiede `@supabase/supabase-js` 2.105 o successivo. La funzione è in beta su Supabase.
 - Configurazione Supabase: Dashboard → Authentication → Passkeys attivo, Relying Party ID `finanzepersonali-domss.vercel.app`, origine `https://finanzepersonali-domss.vercel.app`.

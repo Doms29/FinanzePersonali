@@ -29,6 +29,8 @@ export type Tx = {
   external_id?: string | null
   source_label?: string | null
   receipt_path?: string | null
+  /** Parti per categoria (movimento diviso); null = una sola categoria. */
+  splits?: { category: string; category_id?: string | null; amount: number }[] | null
 }
 export type Recurring = {
   id: string

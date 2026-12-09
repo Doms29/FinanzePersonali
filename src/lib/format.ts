@@ -32,6 +32,8 @@ export const emptyTx = () => ({
   account_id: '',
   to_account_id: '',
   notes: '',
+  /** Parti del movimento diviso: category = id della categoria oppure "legacy:<nome>". Vuoto = non diviso. */
+  splits: [] as { category: string; amount: string }[],
 })
 export const emptyGoal = () => ({
   name: '',

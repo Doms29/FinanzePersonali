@@ -88,6 +88,14 @@ class SharedFixturesTest {
         }
     }
 
+    @Test fun splitCategories() {
+        for (c in load("split-categories.json")) {
+            val parts = splitParts(c.getAsJsonObject("transaction")).map { Triple(it.str("category"), it.str("category_id"), it.d("amount")) }
+            val expected = c.get("expected").objects().map { Triple(it.str("category"), it.str("category_id"), it.d("amount")) }
+            assertEquals(c.str("name"), expected, parts)
+        }
+    }
+
     @Test fun spendingAllowance() {
         for (c in load("spending-allowance.json")) {
             val name = c.str("name")

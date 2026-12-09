@@ -1,7 +1,8 @@
 import type { Currency } from '../lib/currency'
 import { Camera, Download, Plus, ReceiptText, Search, X } from 'lucide-react'
 import { TransactionList } from '../components/TransactionList'
-import { emptyTx } from '../lib/format'
+import { emptyTx, euro } from '../lib/format'
+import { MAX_SPLITS } from '../lib/splits'
 import { useFinance } from '../state/FinanceContext'
 
 export function TransactionsPage() {
@@ -34,6 +35,9 @@ export function TransactionsPage() {
     openReceipt,
   } = useFinance()
   const hasSavedReceipt = Boolean(editingReceiptPath) && !receiptRemoved && !receiptFile
+  const splitRemaining =
+    Number(txForm.amount || 0) -
+    txForm.splits.reduce((sum, row) => sum + (Number(String(row.amount).replace(',', '.')) || 0), 0)
   return (
     <>
       <section className="page-section">
@@ -240,6 +244,92 @@ export function TransactionsPage() {
                   </select>
                 </div>
               )}
+              {txForm.type !== 'transfer' && txForm.splits.length > 0 ? (
+                <div className="field span-2">
+                  <label>Categorie (movimento diviso)</label>
+                  <div className="split-editor">
+                    {txForm.splits.map((row, index) => (
+                      <div className="split-row" key={index}>
+                        <select
+                          aria-label={`Categoria della parte ${index + 1}`}
+                          value={row.category}
+                          onChange={e =>
+                            setTxForm({
+                              ...txForm,
+                              splits: txForm.splits.map((r, i) => (i === index ? { ...r, category: e.target.value } : r)),
+                            })
+                          }
+                        >
+                          <option value="">Scegli una categoria</option>
+                          {row.category.startsWith('legacy:') && (
+                            <option value={row.category}>Valore storico: {row.category.slice(7)}</option>
+                          )}
+                          {categories
+                            .filter(c => c.kind === 'both' || c.kind === txForm.type)
+                            .map(c => (
+                              <option key={c.id} value={c.id}>
+                                {c.name}
+                              </option>
+                            ))}
+                        </select>
+                        <input
+                          aria-label={`Importo della parte ${index + 1}`}
+                          type="number"
+                          min="0.01"
+                          step="0.01"
+                          placeholder="Importo"
+                          value={row.amount}
+                          onChange={e =>
+                            setTxForm({
+                              ...txForm,
+                              splits: txForm.splits.map((r, i) => (i === index ? { ...r, amount: e.target.value } : r)),
+                            })
+                          }
+                        />
+                        <button
+                          type="button"
+                          className="icon-btn danger-btn"
+                          aria-label={`Togli la parte ${index + 1}`}
+                          onClick={() => setTxForm({ ...txForm, splits: txForm.splits.filter((_, i) => i !== index) })}
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+                    ))}
+                    <div className="split-foot">
+                      {txForm.splits.length < MAX_SPLITS && (
+                        <button
+                          type="button"
+                          className="text-button"
+                          onClick={() => setTxForm({ ...txForm, splits: [...txForm.splits, { category: '', amount: '' }] })}
+                        >
+                          + Aggiungi categoria
+                        </button>
+                      )}
+                      <span className={Math.abs(splitRemaining) < 0.005 ? 'green' : 'muted'}>
+                        {Math.abs(splitRemaining) < 0.005
+                          ? 'Le parti corrispondono all’importo'
+                          : splitRemaining > 0
+                            ? `Da assegnare: ${euro(splitRemaining, txForm.currency)}`
+                            : `Oltre l’importo di ${euro(-splitRemaining, txForm.currency)}`}
+                      </span>
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() =>
+                          setTxForm({
+                            ...txForm,
+                            splits: [],
+                            category: txForm.splits.find(r => categories.some(c => c.id === r.category))?.category ?? '',
+                          })
+                        }
+                      >
+                        Una sola categoria
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
               <div className="field">
                 <label>Categoria</label>
                 <select value={txForm.category} onChange={e => setTxForm({ ...txForm, category: e.target.value })}>
@@ -255,7 +345,21 @@ export function TransactionsPage() {
                       </option>
                     ))}
                 </select>
+                {txForm.type !== 'transfer' && (
+                  <button
+                    type="button"
+                    className="text-button split-start"
+                    onClick={() => {
+                      const amount = Number(txForm.amount) > 0 ? String(Number(txForm.amount)) : ''
+                      const first = txForm.category === '__legacy__' ? `legacy:${txForm.categoryLegacy}` : txForm.category
+                      setTxForm({ ...txForm, splits: [{ category: first, amount }, { category: '', amount: '' }] })
+                    }}
+                  >
+                    Dividi su più categorie
+                  </button>
+                )}
               </div>
+              )}
               <div className="field span-2">
                 <label>Note</label>
                 <textarea

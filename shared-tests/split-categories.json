@@ -1,0 +1,63 @@
+{
+  "description": "Movimento diviso su più categorie: con parti valide (2-10, importi > 0, categoria non vuota, somma = importo al centesimo, non giroconto) diventa una riga per parte con categoria, category_id e importo della parte; altrimenti resta una sola riga con i propri valori.",
+  "cases": [
+    {
+      "name": "senza parti",
+      "transaction": { "type": "expense", "amount": 60, "category": "Spesa", "category_id": "c1", "splits": null },
+      "expected": [{ "category": "Spesa", "category_id": "c1", "amount": 60 }]
+    },
+    {
+      "name": "tre parti",
+      "transaction": { "type": "expense", "amount": 60, "category": "Spesa", "category_id": "c1", "splits": [
+        { "category": "Spesa", "category_id": "c1", "amount": 40 },
+        { "category": " Casa ", "category_id": "c2", "amount": 15 },
+        { "category": "Igiene", "amount": 5 }
+      ] },
+      "expected": [
+        { "category": "Spesa", "category_id": "c1", "amount": 40 },
+        { "category": "Casa", "category_id": "c2", "amount": 15 },
+        { "category": "Igiene", "category_id": null, "amount": 5 }
+      ]
+    },
+    {
+      "name": "entrata divisa con decimali",
+      "transaction": { "type": "income", "amount": 10.3, "category": "Lavoro", "category_id": null, "splits": [
+        { "category": "Lavoro", "amount": 10.1 },
+        { "category": "Rimborsi", "amount": 0.2 }
+      ] },
+      "expected": [
+        { "category": "Lavoro", "category_id": null, "amount": 10.1 },
+        { "category": "Rimborsi", "category_id": null, "amount": 0.2 }
+      ]
+    },
+    {
+      "name": "somma diversa dall'importo: parti ignorate",
+      "transaction": { "type": "expense", "amount": 60, "category": "Spesa", "category_id": "c1", "splits": [
+        { "category": "Spesa", "amount": 40 },
+        { "category": "Casa", "amount": 10 }
+      ] },
+      "expected": [{ "category": "Spesa", "category_id": "c1", "amount": 60 }]
+    },
+    {
+      "name": "una sola parte: ignorata",
+      "transaction": { "type": "expense", "amount": 60, "category": "Spesa", "category_id": "c1", "splits": [{ "category": "Casa", "amount": 60 }] },
+      "expected": [{ "category": "Spesa", "category_id": "c1", "amount": 60 }]
+    },
+    {
+      "name": "categoria vuota: parti ignorate",
+      "transaction": { "type": "expense", "amount": 60, "category": "Spesa", "category_id": "c1", "splits": [
+        { "category": "Spesa", "amount": 40 },
+        { "category": "  ", "amount": 20 }
+      ] },
+      "expected": [{ "category": "Spesa", "category_id": "c1", "amount": 60 }]
+    },
+    {
+      "name": "giroconto: mai diviso",
+      "transaction": { "type": "transfer", "amount": 60, "category": null, "category_id": null, "splits": [
+        { "category": "Spesa", "amount": 40 },
+        { "category": "Casa", "amount": 20 }
+      ] },
+      "expected": [{ "category": null, "category_id": null, "amount": 60 }]
+    }
+  ]
+}

@@ -30,7 +30,7 @@ import java.time.LocalDate
         item { if (reportSuspended) Text("Cambio non disponibile: report sospeso per evitare totali incompleti.", color = Color(0xFFFFA0A5)) else Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { MetricCard("Entrate", money(income, displayCurrency), Modifier.weight(1f)); MetricCard("Uscite", money(expense, displayCurrency), Modifier.weight(1f)) } }
         if (!reportSuspended) item { MetricCard("Differenza", money(income - expense, displayCurrency), Modifier.fillMaxWidth()) }
         item { Text("Uscite per categoria", fontSize = 18.sp, fontWeight = FontWeight.SemiBold) }
-        if (!reportSuspended) items(rows.filter { it.s("type") == "expense" }.groupBy { it.s("category", "Senza categoria") }.map { (category, txs) -> category to txs.sumOf { converted(it) ?: 0.0 } }.sortedByDescending { it.second }) { (category, amount) -> SimpleRow(category, "Questo mese", money(amount, displayCurrency), false) }
+        if (!reportSuspended) items(expandSplits(rows).filter { it.s("type") == "expense" }.groupBy { it.s("category", "Senza categoria") }.map { (category, txs) -> category to txs.sumOf { converted(it) ?: 0.0 } }.sortedByDescending { it.second }) { (category, amount) -> SimpleRow(category, "Questo mese", money(amount, displayCurrency), false) }
         item { Column(Modifier.padding(top = 14.dp)) { Text("ANDAMENTO", color = Mint, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp); Text("Ultimi 12 mesi", fontSize = 18.sp, fontWeight = FontWeight.SemiBold); Text("Tocca o trascina sui grafici per leggere un mese.", color = Muted, fontSize = 12.sp) } }
         if (trends == null) item { Text("Grafici sospesi: manca il cambio online per convertire tutte le valute.", color = Color(0xFFFFA0A5)) }
         else {
@@ -50,9 +50,14 @@ internal fun buildTrends(data: FinanceData, displayCurrency: String, quote: FxQu
         val amount = convertAmount(tx.d("amount"), currencyForAccount(data, tx.s("account_id").ifBlank { null }, tx.s("currency", "EUR")), displayCurrency, quote) ?: return null
         TrendTx(tx.s("type"), amount, tx.s("occurred_on"), tx.s("category").ifBlank { null })
     }
+    // Confronto per categoria: i movimenti divisi contano una riga per parte.
+    val categoryTxs = expandSplits(data.transactions).map { tx ->
+        val amount = convertAmount(tx.d("amount"), currencyForAccount(data, tx.s("account_id").ifBlank { null }, tx.s("currency", "EUR")), displayCurrency, quote) ?: return null
+        TrendTx(tx.s("type"), amount, tx.s("occurred_on"), tx.s("category").ifBlank { null })
+    }
     val opening = data.accounts.sumOf { a -> convertAmount(a.d("opening_balance"), a.s("currency", "EUR"), displayCurrency, quote) ?: return null }
     val months = lastMonths(endMonth, 12)
-    return TrendData(monthEndBalances(opening, txs, months), monthlyIncomeExpense(txs, months), categoryComparison(txs, endMonth, 6))
+    return TrendData(monthEndBalances(opening, txs, months), monthlyIncomeExpense(txs, months), categoryComparison(categoryTxs, endMonth, 6))
 }
 
 @Composable internal fun TrendCard(title: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) {

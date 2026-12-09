@@ -20,22 +20,25 @@ internal data class TxFilters(
 /** Prefisso per le categorie "storiche": movimenti con il solo nome della categoria, senza category_id. */
 internal const val LEGACY_CATEGORY_PREFIX = "legacy:"
 
+/** Un movimento diviso corrisponde se almeno una delle sue parti corrisponde (categoria e testo). */
 internal fun filterTransactions(rows: List<JsonObject>, filters: TxFilters): List<JsonObject> {
     val term = filters.search.trim().lowercase(Locale.ITALIAN)
+    fun categoryMatches(p: JsonObject) = p.s("category_id") == filters.category ||
+        (p.s("category_id").isEmpty() && filters.category.startsWith(LEGACY_CATEGORY_PREFIX) &&
+            p.s("category") == filters.category.removePrefix(LEGACY_CATEGORY_PREFIX))
     return rows.filter { t ->
-        (term.isEmpty() || listOf(t.s("description"), t.s("category"), t.s("notes")).any { it.lowercase(Locale.ITALIAN).contains(term) }) &&
+        val parts = splitParts(t)
+        (term.isEmpty() || (listOf(t.s("description"), t.s("category"), t.s("notes")) + parts.map { it.s("category") }).any { it.lowercase(Locale.ITALIAN).contains(term) }) &&
             (filters.type == "all" || t.s("type") == filters.type) &&
             (filters.account == "all" || t.s("account_id") == filters.account || t.s("to_account_id") == filters.account) &&
             (filters.month == "all" || t.s("occurred_on").startsWith(filters.month)) &&
-            (filters.category == "all" || t.s("category_id") == filters.category ||
-                (t.s("category_id").isEmpty() && filters.category.startsWith(LEGACY_CATEGORY_PREFIX) &&
-                    t.s("category") == filters.category.removePrefix(LEGACY_CATEGORY_PREFIX)))
+            (filters.category == "all" || parts.any(::categoryMatches))
     }
 }
 
 /** Nomi delle categorie "storiche" presenti nei movimenti, in ordine alfabetico. */
 internal fun legacyCategoryNames(rows: List<JsonObject>): List<String> =
-    rows.filter { it.s("category_id").isEmpty() && it.s("category").isNotEmpty() }.map { it.s("category") }.distinct().sorted()
+    expandSplits(rows).filter { it.s("category_id").isEmpty() && it.s("category").isNotEmpty() }.map { it.s("category") }.distinct().sorted()
 
 /** Mesi (AAAA-MM) che hanno almeno un movimento, dal più recente. */
 internal fun movementMonths(rows: List<JsonObject>): List<String> =

@@ -8,6 +8,7 @@ import { categoryComparison, lastMonths, monthEndBalances, monthlyIncomeExpense 
 import { calculateSpendingAllowance } from '../src/lib/spendingAllowance.ts'
 import { formatCurrency } from '../src/lib/currency.ts'
 import { emptyTxFilters, filterTransactions } from '../src/lib/transactionFilters.ts'
+import { splitParts } from '../src/lib/splits.ts'
 
 const load = name => JSON.parse(readFileSync(new URL(`../shared-tests/${name}`, import.meta.url), 'utf8'))
 const close = (actual, expected, label) => {
@@ -58,6 +59,13 @@ for (const c of load('money-format.json').cases) {
       assert.deepEqual(rows.map(t => t.id), c.expected)
     })
   }
+}
+
+for (const c of load('split-categories.json').cases) {
+  test(`[condiviso] parti per categoria: ${c.name}`, () => {
+    const parts = splitParts(c.transaction).map(p => ({ category: p.category, category_id: p.category_id ?? null, amount: Number(p.amount) }))
+    assert.deepEqual(parts, c.expected)
+  })
 }
 
 for (const c of load('spending-allowance.json').cases) {

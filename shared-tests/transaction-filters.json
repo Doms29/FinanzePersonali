@@ -1,23 +1,227 @@
 {
-  "description": "Filtri della lista movimenti: testo (descrizione, categoria, note; maiuscole indifferenti), tipo, conto (anche come destinazione di un giroconto), mese (AAAA-MM) e categoria (id oppure 'legacy:<nome>' per i movimenti con il solo nome). 'all' = nessun filtro. Il risultato mantiene l'ordine di partenza.",
+  "description": "Filtri della lista movimenti: testo (descrizione, categoria, note; maiuscole indifferenti), tipo, conto (anche come destinazione di un giroconto), mese (AAAA-MM) e categoria (id oppure 'legacy:<nome>' per i movimenti con il solo nome). 'all' = nessun filtro. Il risultato mantiene l'ordine di partenza. Un movimento diviso corrisponde se almeno una parte corrisponde (categoria o testo).",
   "transactions": [
-    { "id": "t1", "description": "Spesa Esselunga", "type": "expense", "occurred_on": "2026-12-03", "category": "Spesa", "category_id": "c-spesa", "account_id": "a1", "to_account_id": null, "notes": null },
-    { "id": "t2", "description": "Stipendio", "type": "income", "occurred_on": "2026-11-27", "category": "Lavoro", "category_id": "c-lavoro", "account_id": "a1", "to_account_id": null, "notes": "dicembre" },
-    { "id": "t3", "description": "Accantonamento", "type": "transfer", "occurred_on": "2026-12-01", "category": null, "category_id": null, "account_id": "a1", "to_account_id": "a2", "notes": null },
-    { "id": "t4", "description": "Cena PIZZERIA", "type": "expense", "occurred_on": "2026-12-05", "category": "Ristoranti", "category_id": null, "account_id": "a2", "to_account_id": null, "notes": "con Luca" },
-    { "id": "t5", "description": "Farmacia", "type": "expense", "occurred_on": "2025-12-10", "category": "Salute", "category_id": "c-salute", "account_id": null, "to_account_id": null, "notes": null }
+    {
+      "id": "t1",
+      "description": "Spesa Esselunga",
+      "type": "expense",
+      "occurred_on": "2026-12-03",
+      "category": "Spesa",
+      "category_id": "c-spesa",
+      "account_id": "a1",
+      "to_account_id": null,
+      "notes": null,
+      "amount": 54.2
+    },
+    {
+      "id": "t2",
+      "description": "Stipendio",
+      "type": "income",
+      "occurred_on": "2026-11-27",
+      "category": "Lavoro",
+      "category_id": "c-lavoro",
+      "account_id": "a1",
+      "to_account_id": null,
+      "notes": "dicembre",
+      "amount": 1800
+    },
+    {
+      "id": "t3",
+      "description": "Accantonamento",
+      "type": "transfer",
+      "occurred_on": "2026-12-01",
+      "category": null,
+      "category_id": null,
+      "account_id": "a1",
+      "to_account_id": "a2",
+      "notes": null,
+      "amount": 300
+    },
+    {
+      "id": "t4",
+      "description": "Cena PIZZERIA",
+      "type": "expense",
+      "occurred_on": "2026-12-05",
+      "category": "Ristoranti",
+      "category_id": null,
+      "account_id": "a2",
+      "to_account_id": null,
+      "notes": "con Luca",
+      "amount": 42
+    },
+    {
+      "id": "t5",
+      "description": "Farmacia",
+      "type": "expense",
+      "occurred_on": "2025-12-10",
+      "category": "Salute",
+      "category_id": "c-salute",
+      "account_id": null,
+      "to_account_id": null,
+      "notes": null,
+      "amount": 12.9
+    },
+    {
+      "id": "t6",
+      "description": "Ipermercato",
+      "type": "expense",
+      "occurred_on": "2026-12-07",
+      "category": "Spesa",
+      "category_id": "c-spesa",
+      "account_id": "a1",
+      "to_account_id": null,
+      "notes": null,
+      "amount": 60,
+      "splits": [
+        {
+          "category": "Spesa",
+          "category_id": "c-spesa",
+          "amount": 40
+        },
+        {
+          "category": "Farmaci",
+          "category_id": "c-salute",
+          "amount": 15
+        },
+        {
+          "category": "Ristoranti",
+          "amount": 5
+        }
+      ]
+    }
   ],
   "cases": [
-    { "name": "nessun filtro", "filters": {}, "expected": ["t1", "t2", "t3", "t4", "t5"] },
-    { "name": "testo nella descrizione, maiuscole indifferenti", "filters": { "search": "pizzeria" }, "expected": ["t4"] },
-    { "name": "testo nelle note, spazi ignorati", "filters": { "search": "  luca " }, "expected": ["t4"] },
-    { "name": "testo nella categoria", "filters": { "search": "lavoro" }, "expected": ["t2"] },
-    { "name": "solo uscite", "filters": { "type": "expense" }, "expected": ["t1", "t4", "t5"] },
-    { "name": "conto anche come destinazione del giroconto", "filters": { "account": "a2" }, "expected": ["t3", "t4"] },
-    { "name": "mese", "filters": { "month": "2026-12" }, "expected": ["t1", "t3", "t4"] },
-    { "name": "categoria per id", "filters": { "category": "c-spesa" }, "expected": ["t1"] },
-    { "name": "categoria storica per nome", "filters": { "category": "legacy:Ristoranti" }, "expected": ["t4"] },
-    { "name": "categoria storica non prende i movimenti con id", "filters": { "category": "legacy:Spesa" }, "expected": [] },
-    { "name": "filtri combinati", "filters": { "type": "expense", "account": "a1", "month": "2026-12" }, "expected": ["t1"] }
+    {
+      "name": "nessun filtro",
+      "filters": {},
+      "expected": [
+        "t1",
+        "t2",
+        "t3",
+        "t4",
+        "t5",
+        "t6"
+      ]
+    },
+    {
+      "name": "testo nella descrizione, maiuscole indifferenti",
+      "filters": {
+        "search": "pizzeria"
+      },
+      "expected": [
+        "t4"
+      ]
+    },
+    {
+      "name": "testo nelle note, spazi ignorati",
+      "filters": {
+        "search": "  luca "
+      },
+      "expected": [
+        "t4"
+      ]
+    },
+    {
+      "name": "testo nella categoria",
+      "filters": {
+        "search": "lavoro"
+      },
+      "expected": [
+        "t2"
+      ]
+    },
+    {
+      "name": "solo uscite",
+      "filters": {
+        "type": "expense"
+      },
+      "expected": [
+        "t1",
+        "t4",
+        "t5",
+        "t6"
+      ]
+    },
+    {
+      "name": "conto anche come destinazione del giroconto",
+      "filters": {
+        "account": "a2"
+      },
+      "expected": [
+        "t3",
+        "t4"
+      ]
+    },
+    {
+      "name": "mese",
+      "filters": {
+        "month": "2026-12"
+      },
+      "expected": [
+        "t1",
+        "t3",
+        "t4",
+        "t6"
+      ]
+    },
+    {
+      "name": "categoria per id",
+      "filters": {
+        "category": "c-spesa"
+      },
+      "expected": [
+        "t1",
+        "t6"
+      ]
+    },
+    {
+      "name": "categoria storica per nome",
+      "filters": {
+        "category": "legacy:Ristoranti"
+      },
+      "expected": [
+        "t4",
+        "t6"
+      ]
+    },
+    {
+      "name": "categoria storica non prende i movimenti con id",
+      "filters": {
+        "category": "legacy:Spesa"
+      },
+      "expected": []
+    },
+    {
+      "name": "filtri combinati",
+      "filters": {
+        "type": "expense",
+        "account": "a1",
+        "month": "2026-12"
+      },
+      "expected": [
+        "t1",
+        "t6"
+      ]
+    },
+    {
+      "name": "movimento diviso: categoria di una parte",
+      "filters": {
+        "category": "c-salute"
+      },
+      "expected": [
+        "t5",
+        "t6"
+      ]
+    },
+    {
+      "name": "movimento diviso: testo nella categoria di una parte",
+      "filters": {
+        "search": "ristor"
+      },
+      "expected": [
+        "t4",
+        "t6"
+      ]
+    }
   ]
 }

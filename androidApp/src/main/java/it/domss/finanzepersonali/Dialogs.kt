@@ -14,6 +14,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.gson.JsonNull
 import com.google.gson.JsonObject
 import java.time.LocalDate
 import android.net.Uri
@@ -62,6 +63,9 @@ internal fun EntryDialog(type: String, data: FinanceData, initial: JsonObject?, 
     var active by remember(itemId) { mutableStateOf(initial?.b("active", true) ?: true) }
     var categoryOpen by remember { mutableStateOf(false) }
     var inputError by remember { mutableStateOf("") }
+    // Movimento diviso su più categorie: righe vuote = una sola categoria.
+    val initialHadSplits = initial?.get("splits")?.isJsonArray == true
+    var splitRows by remember(itemId) { mutableStateOf(initial?.let { validSplits(it) }?.map { SplitRow(it.category, plainAmountText(it.amount)) } ?: emptyList()) }
     // Scontrino (solo movimenti): foto nuova già ridotta, oppure rimozione di quella salvata.
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -89,7 +93,15 @@ internal fun EntryDialog(type: String, data: FinanceData, initial: JsonObject?, 
                 if (fields != "categories") item { OutlinedTextField(amount, { amount = it }, Modifier.fillMaxWidth(), label = { Text(if (type == "Obiettivi") "Importo obiettivo" else if (type == "Conti") "Saldo iniziale" else "Importo") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true) }
                 if (type == "Obiettivi") item { OutlinedTextField(goalCurrent, { goalCurrent = it }, Modifier.fillMaxWidth(), label = { Text("Risparmi già accantonati") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true) }
                 if (type == "Movimenti" || type == "Ricorrenze") item { Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { listOf("expense" to "Uscita", "income" to "Entrata", "transfer" to "Giroconto").filter { it.first != "transfer" || data.accounts.size > 1 }.forEach { (value, label) -> FilterChip(selected = kind == value, onClick = { kind = value }, label = { Text(label, fontSize = 11.sp) }) } } }
-                if ((type == "Movimenti" || type == "Ricorrenze") && kind != "transfer") item { ExposedDropdownMenuBox(expanded = categoryOpen, onExpandedChange = { categoryOpen = it }) { OutlinedTextField(category, { category = it }, Modifier.menuAnchor().fillMaxWidth(), label = { Text("Categoria (facoltativa)") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(categoryOpen) }); ExposedDropdownMenu(categoryOpen, { categoryOpen = false }) { data.categories.filter { it.s("kind") in listOf(kind, "both") }.forEach { c -> DropdownMenuItem(text = { Text(c.s("name")) }, onClick = { category = c.s("name"); categoryOpen = false }) } } } }
+                if (type == "Movimenti" && kind != "transfer" && splitRows.isNotEmpty()) item {
+                    val total = amount.replace(',', '.').toDoubleOrNull() ?: 0.0
+                    SplitEditor(splitRows, { splitRows = it }, total, data.categories.filter { it.s("kind") in listOf(kind, "both") }.map { it.s("name") }, if (account.isBlank()) currency else currencyForAccount(data, account, currency),
+                        onSingle = { category = splitRows.firstOrNull { it.category.isNotBlank() }?.category.orEmpty(); splitRows = emptyList() })
+                }
+                if (type == "Movimenti" && kind != "transfer" && splitRows.isEmpty()) item {
+                    TextButton(onClick = { splitRows = listOf(SplitRow(category, amount.replace(',', '.').toDoubleOrNull()?.let(::plainAmountText).orEmpty()), SplitRow()) }, contentPadding = PaddingValues(0.dp)) { Text("Dividi su più categorie", color = Mint, fontSize = 13.sp) }
+                }
+                if ((type == "Movimenti" && splitRows.isEmpty() || type == "Ricorrenze") && kind != "transfer") item { ExposedDropdownMenuBox(expanded = categoryOpen, onExpandedChange = { categoryOpen = it }) { OutlinedTextField(category, { category = it }, Modifier.menuAnchor().fillMaxWidth(), label = { Text("Categoria (facoltativa)") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(categoryOpen) }); ExposedDropdownMenu(categoryOpen, { categoryOpen = false }) { data.categories.filter { it.s("kind") in listOf(kind, "both") }.forEach { c -> DropdownMenuItem(text = { Text(c.s("name")) }, onClick = { category = c.s("name"); categoryOpen = false }) } } } }
                 if ((type == "Movimenti" || type == "Ricorrenze") && data.accounts.isNotEmpty()) item { var expanded by remember { mutableStateOf(false) }; ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) { OutlinedTextField(data.accounts.firstOrNull { it.s("id") == account }?.s("name") ?: "Nessun conto", {}, Modifier.menuAnchor().fillMaxWidth(), label = { Text("Conto") }, readOnly = true); ExposedDropdownMenu(expanded, { expanded = false }) { if (kind != "transfer") DropdownMenuItem(text = { Text("Nessun conto") }, onClick = { account = ""; expanded = false }); data.accounts.forEach { a -> DropdownMenuItem(text = { Text("${a.s("name")} · ${a.s("currency", "EUR")}") }, onClick = { account = a.s("id"); if (destinationAccount == account) destinationAccount = data.accounts.firstOrNull { it.s("id") != account }?.s("id").orEmpty(); expanded = false }) } } } }
                 if (type == "Conti") item { if (itemId == null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { Text("Valuta", color = Muted); listOf("EUR", "USD").forEach { code -> FilterChip(selected = currency == code, onClick = { currency = code }, label = { Text(code) }) } } else Text("Valuta conto: ${initial?.s("currency", "EUR") ?: "EUR"} (non modificabile per proteggere gli importi storici)", color = Muted, fontSize = 12.sp) }
                 if ((type == "Movimenti" || type == "Ricorrenze") && account.isBlank() && kind != "transfer" || type == "Obiettivi") item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { Text("Valuta", color = Muted); listOf("EUR", "USD").forEach { code -> FilterChip(selected = currency == code, onClick = { currency = code }, label = { Text(code) }) } } }
@@ -144,14 +156,64 @@ internal fun EntryDialog(type: String, data: FinanceData, initial: JsonObject?, 
                 if (kind == "transfer" && (account.isBlank() || destinationAccount.isBlank() || account == destinationAccount)) { inputError = "Scegli due conti diversi per il giroconto."; return@TextButton }
                 if (kind == "transfer" && currencyForAccount(data, account, currency) != currencyForAccount(data, destinationAccount, currency)) { inputError = "I due conti devono avere la stessa valuta per il giroconto."; return@TextButton }
                 val entryCurrency = if (account.isBlank()) currency else currencyForAccount(data, account, currency)
+        // Parti del movimento diviso: controllate prima di salvare (stesse regole del sito e del database).
+        val parsedSplits: List<TxSplit>? = if (fields == "transactions" && kind != "transfer" && splitRows.isNotEmpty()) {
+            when (val parsed = parseSplitRows(splitRows, value ?: 0.0, kind, data.categories) { money(it, entryCurrency) }) {
+                is SplitInput.Invalid -> { inputError = parsed.message; return@TextButton }
+                is SplitInput.Valid -> parsed.parts
+            }
+        } else null
+        val main = parsedSplits?.let(::largestPart)
         val payload = when (fields) {
             "accounts" -> json("name" to name.trim(), "opening_balance" to (value ?: 0.0), "notes" to notes.trim(), "currency" to (initial?.s("currency", "EUR") ?: currency))
-            "transactions" -> json("description" to name.trim(), "amount" to value, "type" to kind, "currency" to entryCurrency, "occurred_on" to date, "category" to category.ifBlank { null }.takeIf { kind != "transfer" }, "category_id" to data.categories.firstOrNull { it.s("name").equals(category, true) }?.s("id").takeIf { kind != "transfer" }, "account_id" to account.ifBlank { null }, "to_account_id" to if (kind == "transfer") destinationAccount else null, "notes" to notes.trim())
+            "transactions" -> json("description" to name.trim(), "amount" to value, "type" to kind, "currency" to entryCurrency, "occurred_on" to date, "category" to (main?.category ?: category.ifBlank { null }).takeIf { kind != "transfer" }, "category_id" to (if (main != null) main.categoryId else data.categories.firstOrNull { it.s("name").equals(category, true) }?.s("id")).takeIf { kind != "transfer" }, "account_id" to account.ifBlank { null }, "to_account_id" to if (kind == "transfer") destinationAccount else null, "notes" to notes.trim())
             "recurring_rules" -> json("description" to name.trim(), "amount" to value, "type" to kind, "currency" to entryCurrency, "category" to category.ifBlank { null }.takeIf { kind != "transfer" }, "account_id" to account.ifBlank { null }, "to_account_id" to if (kind == "transfer") destinationAccount else null, "frequency" to frequency, "interval_count" to intervalCount.toInt(), "next_due" to date, "active" to active, "day_of_month" to (parsedDate?.dayOfMonth ?: 1), "start_date" to initial?.s("start_date").orEmpty().ifBlank { date }.takeIf { it.isNotBlank() }, "end_date" to endDate.ifBlank { null }, "notes" to notes.trim())
             "savings_goals" -> json("name" to name.trim(), "currency" to currency, "target_amount" to value, "current_amount" to (goalCurrent.replace(',', '.').toDoubleOrNull() ?: 0.0), "target_date" to targetDate.ifBlank { null }, "notes" to notes.trim())
             else -> json("name" to name.trim(), "kind" to kind, "color" to (initial?.s("color", "#9aa7b8") ?: "#9aa7b8"))
         }
+        if (fields == "transactions" && (parsedSplits != null || initialHadSplits)) payload.add("splits", parsedSplits?.let(::splitsJson) ?: JsonNull.INSTANCE)
         if (fields == "transactions") onReceiptChange(ReceiptChange(receiptPhoto, receiptRemoved && receiptPhoto == null))
         onSave(fields, itemId, payload)
     }, enabled = !receiptBusy) { Text("Salva", color = Mint, fontWeight = FontWeight.Bold) } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla", color = Muted) } })
+}
+
+/** Righe del movimento diviso: categoria (scelta o scritta) e importo, con il totale ancora da assegnare. */
+@Composable
+@OptIn(ExperimentalMaterial3Api::class)
+private fun SplitEditor(rows: List<SplitRow>, onRows: (List<SplitRow>) -> Unit, total: Double, categoryNames: List<String>, currency: String, onSingle: () -> Unit) {
+    val assigned = rows.sumOf { it.amount.replace(',', '.').toDoubleOrNull() ?: 0.0 }
+    val remaining = total - assigned
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Categorie (movimento diviso)", color = Muted, fontSize = 12.sp)
+        rows.forEachIndexed { index, row ->
+            fun update(changed: SplitRow) = onRows(rows.mapIndexed { i, r -> if (i == index) changed else r })
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                var open by remember { mutableStateOf(false) }
+                ExposedDropdownMenuBox(expanded = open, onExpandedChange = { open = it }, modifier = Modifier.weight(1f)) {
+                    OutlinedTextField(row.category, { update(row.copy(category = it)) }, Modifier.menuAnchor().fillMaxWidth(), label = { Text("Categoria") }, singleLine = true,
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) })
+                    ExposedDropdownMenu(open, { open = false }) {
+                        categoryNames.forEach { name -> DropdownMenuItem(text = { Text(name) }, onClick = { update(row.copy(category = name)); open = false }) }
+                    }
+                }
+                OutlinedTextField(row.amount, { update(row.copy(amount = it)) }, Modifier.width(96.dp), label = { Text("Importo") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                IconButton(onClick = { onRows(rows.filterIndexed { i, _ -> i != index }) }, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Default.Close, "Togli la parte ${index + 1}", tint = Color(0xFFFF8288), modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+        Text(
+            when {
+                kotlin.math.abs(remaining) < 0.005 -> "Le parti corrispondono all’importo"
+                remaining > 0 -> "Da assegnare: ${money(remaining, currency)}"
+                else -> "Oltre l’importo di ${money(-remaining, currency)}"
+            },
+            color = if (kotlin.math.abs(remaining) < 0.005) Mint else Muted, fontSize = 12.sp,
+        )
+        Row {
+            if (rows.size < MAX_SPLITS) TextButton(onClick = { onRows(rows + SplitRow()) }) { Text("+ Aggiungi categoria", color = Mint, fontSize = 13.sp) }
+            TextButton(onClick = onSingle) { Text("Una sola categoria", color = Muted, fontSize = 13.sp) }
+        }
+    }
 }
