@@ -1,0 +1,116 @@
+import type { Account, Category, Recurring, Tx } from '../types'
+import type { Currency } from '../lib/currency'
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarClock, Pencil, Trash2 } from 'lucide-react'
+import { dateLabel, kindLabel } from '../lib/format'
+
+export function TransactionList({
+  rows,
+  accounts,
+  categories,
+  onEdit,
+  onDelete,
+  formatAmount,
+}: {
+  rows: Tx[]
+  accounts: Account[]
+  categories: Category[]
+  onEdit: (t: Tx) => void
+  onDelete: (id: string) => void
+  formatAmount: (amount: number, currency: Currency) => string
+}) {
+  if (rows.length === 0) return <div className="empty">Nessun movimento presente.</div>
+  return (
+    <div className="transaction-list">
+      {rows.map(t => {
+        const category = t.category_id ? categories.find(c => c.id === t.category_id) : null
+        const label = t.description || kindLabel(t.type)
+        return (
+          <article className="tx" key={t.id}>
+            <div className={'tx-icon ' + t.type}>
+              {t.type === 'income' ? (
+                <ArrowDownLeft size={18} />
+              ) : t.type === 'expense' ? (
+                <ArrowUpRight size={18} />
+              ) : (
+                <ArrowLeftRight size={18} />
+              )}
+            </div>
+            <div className="tx-main">
+              <b>{label}</b>
+              <span>
+                {kindLabel(t.type)} · {dateLabel(t.occurred_on)} · {category?.name || t.category || 'Senza categoria'}
+                {t.source_label ? ' · ' + t.source_label : ''}
+                {t.account_id ? ' · ' + (accounts.find(a => a.id === t.account_id)?.name ?? 'Conto') : ''}
+                {t.to_account_id ? ' → ' + (accounts.find(a => a.id === t.to_account_id)?.name ?? 'Conto') : ''}
+              </span>
+            </div>
+            <strong className={t.type === 'income' ? 'green' : t.type === 'expense' ? 'red' : 'neutral'}>
+              {t.type === 'income' ? '+' : t.type === 'expense' ? '−' : ''}
+              {formatAmount(
+                Number(t.amount),
+                accounts.find(a => a.id === t.account_id)?.currency === 'USD' ? 'USD' : (t.currency ?? 'EUR'),
+              )}
+            </strong>
+            <div className="row-actions">
+              <button
+                className="icon-btn"
+                onClick={() => onEdit(t)}
+                title="Modifica"
+                aria-label={`Modifica movimento ${label}`}
+              >
+                <Pencil size={14} />
+              </button>
+              <button
+                className="icon-btn danger-btn"
+                onClick={() => onDelete(t.id)}
+                title="Elimina"
+                aria-label={`Elimina movimento ${label}`}
+              >
+                <Trash2 size={14} />
+              </button>
+            </div>
+          </article>
+        )
+      })}
+    </div>
+  )
+}
+
+export function ScheduledRecurringList({
+  rows,
+  accounts,
+  formatAmount,
+}: {
+  rows: Array<{ rule: Recurring; occurred_on: string }>
+  accounts: Account[]
+  formatAmount: (amount: number, currency: Currency) => string
+}) {
+  return (
+    <div className="scheduled-list">
+      <h3>Scadenze programmate</h3>
+      {rows.map(({ rule, occurred_on }) => (
+        <article className="tx scheduled-tx" key={`${rule.id}-${occurred_on}`}>
+          <div className={'tx-icon ' + rule.type}>
+            <CalendarClock size={18} />
+          </div>
+          <div className="tx-main">
+            <b>{rule.description}</b>
+            <span>
+              Programmato · {dateLabel(occurred_on)} · {rule.category || 'Senza categoria'}
+              {rule.account_id ? ' · ' + (accounts.find(a => a.id === rule.account_id)?.name ?? 'Conto') : ''}
+              {rule.to_account_id ? ' → ' + (accounts.find(a => a.id === rule.to_account_id)?.name ?? 'Conto') : ''}
+            </span>
+          </div>
+          <strong className={rule.type === 'income' ? 'green' : rule.type === 'expense' ? 'red' : 'neutral'}>
+            {rule.type === 'income' ? '+' : rule.type === 'expense' ? '−' : ''}
+            {formatAmount(
+              Number(rule.amount),
+              accounts.find(a => a.id === rule.account_id)?.currency === 'USD' ? 'USD' : (rule.currency ?? 'EUR'),
+            )}
+          </strong>
+          <span className="scheduled-pill">Programmato</span>
+        </article>
+      ))}
+    </div>
+  )
+}
