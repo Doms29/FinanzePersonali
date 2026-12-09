@@ -62,7 +62,7 @@ internal fun calculateAllowance(data: FinanceData, displayCurrency: String, quot
 internal fun Dashboard(data: FinanceData, allowance: Allowance, displayCurrency: String, hasUnavailableFx: Boolean, modifier: Modifier, onOpen: (String) -> Unit, onRefresh: () -> Unit, budgets: List<BudgetLine> = emptyList()) {
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF17362F)), shape = RoundedCornerShape(24.dp)) {
+            Card(Modifier.tourTarget("allowance"), colors = CardDefaults.cardColors(containerColor = Color(0xFF17362F)), shape = RoundedCornerShape(24.dp)) {
                 Column(Modifier.fillMaxWidth().padding(22.dp)) {
                     Text("PUOI SPENDERE", color = Mint, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
                     Spacer(Modifier.height(10.dp)); Text(allowance.available?.let { money(it, displayCurrency) } ?: "—", fontSize = 38.sp, fontWeight = FontWeight.Bold)

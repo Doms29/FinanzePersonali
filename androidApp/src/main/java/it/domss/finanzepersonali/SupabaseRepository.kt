@@ -168,6 +168,15 @@ class SupabaseRepository(context: Context) {
         call("/rest/v1/$table?id=eq.$id", "DELETE", validSession(session).accessToken)
     }
 
+    /** Guida al primo accesso: vista o no, salvato nei dati dell'account (user_metadata). */
+    suspend fun onboardingDone(session: CloudSession): Boolean =
+        onboardingDoneFrom(gson.fromJson(call("/auth/v1/user", token = validSession(session).accessToken), JsonObject::class.java))
+
+    suspend fun markOnboardingDone(session: CloudSession) {
+        val body = JsonObject().apply { add("data", JsonObject().apply { addProperty(ONBOARDING_KEY, true) }) }
+        call("/auth/v1/user", "PUT", validSession(session).accessToken, body)
+    }
+
     /** Foto degli scontrini nel bucket privato "receipts" (percorso "<user_id>/<nome>.jpg"). */
     private suspend fun storage(path: String, method: String, session: CloudSession, body: ByteArray? = null): ByteArray = withContext(Dispatchers.IO) {
         val builder = Request.Builder().url("$base/storage/v1/object/$path")

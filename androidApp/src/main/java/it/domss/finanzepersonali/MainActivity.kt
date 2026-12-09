@@ -78,6 +78,9 @@ internal fun FinanceApp(repo: SupabaseRepository) {
         var movementFilters by remember { mutableStateOf(TxFilters()) }
         var pendingReceipt by remember { mutableStateOf(ReceiptChange()) }
         var receiptViewer by remember { mutableStateOf<Pair<String, ImageBitmap>?>(null) }
+        val tourTargets = remember { TourTargets() }
+        var tourStep by remember { mutableStateOf<Int?>(null) }
+        val onboardingPrefs = remember { context.getSharedPreferences("finance_onboarding", 0) }
         var savingGoal by remember { mutableStateOf<JsonObject?>(null) }
         var savingAmount by remember { mutableStateOf("") }
         var displayCurrency by remember { mutableStateOf(context.getSharedPreferences("finance_display", 0).getString("currency", "EUR") ?: "EUR") }
@@ -248,15 +251,30 @@ internal fun FinanceApp(repo: SupabaseRepository) {
                         }
                     }
                 }
+                // Guida al primo accesso: parte se l'account non l'ha ancora vista (controllo locale, poi Supabase).
+                LaunchedEffect(session?.userId) {
+                    val active = session ?: return@LaunchedEffect
+                    if (onboardingPrefs.getBoolean("done_${active.userId}", false)) return@LaunchedEffect
+                    val done = runCatching { repo.onboardingDone(active) }.getOrNull() ?: return@LaunchedEffect
+                    if (done) onboardingPrefs.edit().putBoolean("done_${active.userId}", true).apply() else tourStep = 0
+                }
+                LaunchedEffect(tourStep) { tourStep?.let { page = ANDROID_TOUR[it].page } }
+                fun finishTour() {
+                    tourStep = null
+                    val active = session ?: return
+                    onboardingPrefs.edit().putBoolean("done_${active.userId}", true).apply()
+                    scope.launch { runCatching { repo.markOnboardingDone(active) } }
+                }
+                CompositionLocalProvider(LocalTourTargets provides tourTargets) { Box(Modifier.fillMaxSize()) {
                 Scaffold(
                     containerColor = Ink,
                     snackbarHost = { SnackbarHost(snackbarHost) { Snackbar(it, containerColor = Panel, contentColor = Color.White, actionColor = Mint, dismissActionContentColor = Muted) } },
                     bottomBar = { NavigationBar(containerColor = Panel) {
                         listOf("Panoramica" to Icons.Default.Dashboard, "Movimenti" to Icons.Default.ReceiptLong, "Conti" to Icons.Default.AccountBalanceWallet, "Altro" to Icons.Default.MoreHoriz).forEach { (label, icon) ->
-                            NavigationBarItem(selected = page == label || (page != "Panoramica" && page != "Movimenti" && page != "Conti" && label == "Altro"), onClick = { page = label; error = "" }, icon = { Icon(icon, null) }, label = { Text(label, fontSize = 11.sp) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Mint, selectedTextColor = Mint, indicatorColor = Mint.copy(alpha = .14f), unselectedIconColor = Muted, unselectedTextColor = Muted))
+                            NavigationBarItem(selected = page == label || (page != "Panoramica" && page != "Movimenti" && page != "Conti" && label == "Altro"), onClick = { page = label; error = "" }, modifier = Modifier.tourTarget("nav:$label"), icon = { Icon(icon, null) }, label = { Text(label, fontSize = 11.sp) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Mint, selectedTextColor = Mint, indicatorColor = Mint.copy(alpha = .14f), unselectedIconColor = Muted, unselectedTextColor = Muted))
                         }
                     } },
-                    floatingActionButton = { if (page in listOf("Movimenti", "Conti", "Ricorrenze", "Obiettivi", "Categorie", "Budget")) FloatingActionButton(onClick = { editingRecord = null; form = page }, containerColor = Mint, contentColor = AccentForeground) { Icon(Icons.Default.Add, "Aggiungi") } }
+                    floatingActionButton = { if (page in listOf("Movimenti", "Conti", "Ricorrenze", "Obiettivi", "Categorie", "Budget")) FloatingActionButton(onClick = { editingRecord = null; form = page }, modifier = Modifier.tourTarget("fab"), containerColor = Mint, contentColor = AccentForeground) { Icon(Icons.Default.Add, "Aggiungi") } }
                 ) { pad ->
                     Column(Modifier.fillMaxSize().padding(pad)) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 13.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -279,10 +297,18 @@ internal fun FinanceApp(repo: SupabaseRepository) {
                             "Panoramica" -> Dashboard(data, computed, displayCurrency, hasUnavailableFx, Modifier.weight(1f), onOpen = { page = it }, onRefresh = { refresh() }, budgets = budgetLines)
                             "Movimenti" -> MovementList(data, movementFilters, { movementFilters = it }, Modifier.weight(1f), onEdit = { editingRecord = it; form = "Movimenti" }, onDelete = { deleteMovement(it) }, onReceipt = { showReceipt(it.s("receipt_path"), it.s("description")) })
                             "Conti" -> AccountList(data, Modifier.weight(1f), onEdit = { editingRecord = it; form = "Conti" }, onDelete = { pendingDelete = DeleteTarget("accounts", it) })
-                            else -> OtherPages(page, data, displayCurrency, fxQuote, hasUnavailableFx, Modifier.weight(1f), onPage = { page = it }, onAddSaving = { savingGoal = it; savingAmount = "" }, onEdit = { table, item -> editingRecord = item; form = when (table) { "recurring_rules" -> "Ricorrenze"; "savings_goals" -> "Obiettivi"; "budgets" -> "Budget"; else -> "Categorie" } }, onDelete = { table, item -> pendingDelete = DeleteTarget(table, item) }, onAccentChange = { hex -> accentHexSetting = hex; accentPrefs.edit().putString("accent_hex", hex).apply(); SpendingWidget.render(context) }, biometricEnabled = biometricEnabled, onBiometricChange = { setBiometric(it) }, budgetLines = budgetLines)
+                            else -> OtherPages(page, data, displayCurrency, fxQuote, hasUnavailableFx, Modifier.weight(1f), onPage = { page = it }, onAddSaving = { savingGoal = it; savingAmount = "" }, onEdit = { table, item -> editingRecord = item; form = when (table) { "recurring_rules" -> "Ricorrenze"; "savings_goals" -> "Obiettivi"; "budgets" -> "Budget"; else -> "Categorie" } }, onDelete = { table, item -> pendingDelete = DeleteTarget(table, item) }, onAccentChange = { hex -> accentHexSetting = hex; accentPrefs.edit().putString("accent_hex", hex).apply(); SpendingWidget.render(context) }, biometricEnabled = biometricEnabled, onBiometricChange = { setBiometric(it) }, budgetLines = budgetLines, onRestartTour = { tourStep = 0 })
                         }
                     }
                 }
+                    // Guida interattiva: sopra a tutta la schermata, illumina gli elementi segnati con tourTarget().
+                    tourStep?.let { index ->
+                        TourOverlay(ANDROID_TOUR[index], index, ANDROID_TOUR.size, tourTargets,
+                            onBack = { tourStep = (index - 1).coerceAtLeast(0) },
+                            onNext = { if (index == ANDROID_TOUR.lastIndex) finishTour() else tourStep = index + 1 },
+                            onSkip = { finishTour() })
+                    }
+                } }
                 if (form != null) EntryDialog(form!!, data, editingRecord, onDismiss = { form = null; editingRecord = null }, onReceiptChange = { pendingReceipt = it }, onViewReceipt = { showReceipt(it, editingRecord?.s("description").orEmpty()) }, onSave = { table, id, values ->
                     val active = session ?: return@EntryDialog
                     val receipt = if (table == "transactions") pendingReceipt else ReceiptChange()

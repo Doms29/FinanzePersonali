@@ -1,1 +1,2 @@
-- Nuovo pulsante "Changelog" in Altro → Aggiornamenti app: per ogni versione vedi le novità introdotte, anche prima di installare un aggiornamento.
+- Nuova guida interattiva: al primo accesso ti mostra dove trovare conti, movimenti, Puoi spendere e impostazioni, illuminando ogni punto dell'app.
+- La puoi rivedere quando vuoi da Altro → Rivedi la guida.

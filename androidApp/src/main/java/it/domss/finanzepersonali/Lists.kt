@@ -107,13 +107,14 @@ private fun fullMonthName(month: String): String = runCatching {
     }
 }
 
-@Composable internal fun OtherPages(page: String, data: FinanceData, displayCurrency: String, quote: FxQuote?, hasUnavailableFx: Boolean, modifier: Modifier, onPage: (String) -> Unit, onAddSaving: (JsonObject) -> Unit, onEdit: (String, JsonObject) -> Unit, onDelete: (String, JsonObject) -> Unit, onAccentChange: (String) -> Unit, biometricEnabled: Boolean, onBiometricChange: (Boolean) -> Unit, budgetLines: List<BudgetLine> = emptyList()) {
+@Composable internal fun OtherPages(page: String, data: FinanceData, displayCurrency: String, quote: FxQuote?, hasUnavailableFx: Boolean, modifier: Modifier, onPage: (String) -> Unit, onAddSaving: (JsonObject) -> Unit, onEdit: (String, JsonObject) -> Unit, onDelete: (String, JsonObject) -> Unit, onAccentChange: (String) -> Unit, biometricEnabled: Boolean, onBiometricChange: (Boolean) -> Unit, budgetLines: List<BudgetLine> = emptyList(), onRestartTour: () -> Unit = {}) {
     val pages = listOf("Budget", "Ricorrenze", "Obiettivi", "Report", "Scadenze", "Categorie")
     if (page == "Altro" || page !in pages) {
         var showAccentDialog by remember { mutableStateOf(false) }
         LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item { AppUpdateCenter() }
-            item { BiometricSettingCard(biometricEnabled, onBiometricChange) }
+            item { Box(Modifier.tourTarget("settings:updates")) { AppUpdateCenter() } }
+            item { Box(Modifier.tourTarget("settings:security")) { BiometricSettingCard(biometricEnabled, onBiometricChange) } }
+            item { Card(onClick = onRestartTour, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) { Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.School, null, tint = Mint); Spacer(Modifier.width(10.dp)); Column(Modifier.weight(1f)) { Text("Rivedi la guida", fontWeight = FontWeight.SemiBold); Text("Il giro dell'app che compare al primo accesso", color = Muted, fontSize = 12.sp) }; Icon(Icons.Default.ChevronRight, null, tint = Muted) } } }
             item { NotificationSettingsCard() }
             item { BackupCard(data) }
             item { Card(onClick = { showAccentDialog = true }, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) { Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { Icon(Icons.Default.Palette, null, tint = Mint); Column(Modifier.weight(1f)) { Text("Colore d’accento", fontSize = 16.sp, fontWeight = FontWeight.SemiBold); Text("Personalizza pulsanti e dettagli", color = Muted, fontSize = 12.sp) }; Box(Modifier.size(25.dp).background(Mint, RoundedCornerShape(50))) } } }
