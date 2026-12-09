@@ -347,7 +347,7 @@ export default function App() {
   }
   function backupJson(){
     const backup={format:'finanze-personali-cloud-backup',version:1,exported_at:new Date().toISOString(),
-      accounts,transactions,recurring_rules:recurring,savings_goals:goals,categories}
+      accounts,transactions,recurring_rules:recurring,savings_goals:goals,categories,budgets}
     const blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json;charset=utf-8'})
     const url=URL.createObjectURL(blob)
     const a=document.createElement('a')

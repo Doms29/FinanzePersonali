@@ -442,6 +442,52 @@ private fun LockScreen(message: String, onUnlock: () -> Unit, onUsePassword: () 
     }
 }
 
+/** Esporta backup JSON e movimenti CSV in una cartella scelta dall'utente (Download, Drive…). */
+@Composable
+private fun BackupCard(data: FinanceData) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var message by remember { mutableStateOf("") }
+    var failed by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    fun save(uri: Uri?, label: String, content: () -> String) {
+        if (uri == null) return // l'utente ha annullato
+        busy = true; message = ""
+        scope.launch {
+            runCatching {
+                val text = content()
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray(Charsets.UTF_8)) } ?: error("Impossibile aprire il file di destinazione.")
+                }
+            }.onSuccess { failed = false; message = "$label salvato." }
+                .onFailure { failed = true; message = "Salvataggio non riuscito: ${it.message ?: "errore sconosciuto"}" }
+            busy = false
+        }
+    }
+    val jsonLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri -> save(uri, "Backup completo") { FinanceBackup.json(data) } }
+    val csvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri -> save(uri, "File CSV dei movimenti") { FinanceBackup.transactionsCsv(data) } }
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(Icons.Default.Backup, null, tint = Mint)
+                Column(Modifier.weight(1f)) {
+                    Text("Backup dei dati", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text("${data.accounts.size} conti · ${data.transactions.size} movimenti · ${data.recurring.size} ricorrenze", color = Muted, fontSize = 12.sp)
+                }
+            }
+            Button(onClick = { jsonLauncher.launch(FinanceBackup.backupFileName()) }, enabled = !busy, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = AccentForeground)) {
+                Icon(Icons.Default.Download, null); Spacer(Modifier.width(8.dp)); Text("Esporta backup completo (JSON)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            OutlinedButton(onClick = { csvLauncher.launch(FinanceBackup.csvFileName()) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.Description, null); Spacer(Modifier.width(8.dp)); Text("Esporta movimenti (CSV)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Mint, trackColor = Hairline)
+            if (message.isNotBlank()) Text(message, color = if (failed) Color(0xFFFFA0A5) else Mint, fontSize = 12.sp)
+            Text("Il JSON contiene tutti i dati (anche budget e categorie) nello stesso formato del sito. Il CSV si apre con Excel o Fogli Google.", color = Muted, fontSize = 12.sp)
+        }
+    }
+}
+
 @Composable
 private fun NotificationSettingsCard() {
     val context = LocalContext.current
@@ -699,6 +745,7 @@ private fun Dashboard(data: FinanceData, allowance: Allowance, displayCurrency: 
             item { AppUpdateCenter() }
             item { BiometricSettingCard(biometricEnabled, onBiometricChange) }
             item { NotificationSettingsCard() }
+            item { BackupCard(data) }
             item { Card(onClick = { showAccentDialog = true }, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) { Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { Icon(Icons.Default.Palette, null, tint = Mint); Column(Modifier.weight(1f)) { Text("Colore d’accento", fontSize = 16.sp, fontWeight = FontWeight.SemiBold); Text("Personalizza pulsanti e dettagli", color = Muted, fontSize = 12.sp) }; Box(Modifier.size(25.dp).background(Mint, RoundedCornerShape(50))) } } }
             items(pages) { label -> Card(onClick = { onPage(label) }, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) { Row(Modifier.fillMaxWidth().padding(18.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text(label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold); Icon(Icons.Default.ChevronRight, null, tint = Mint) } } }
         }
