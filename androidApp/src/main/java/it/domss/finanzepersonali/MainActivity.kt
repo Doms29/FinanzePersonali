@@ -489,11 +489,7 @@ private fun calculateAllowance(data: FinanceData, displayCurrency: String, quote
             if (end.isNotBlank() && date.isAfter(LocalDate.parse(end))) return@repeat
             val exists = data.transactions.any { it.s("recurring_rule_id") == rule.s("id") && it.s("occurred_on") == date.toString() }
             if (date > today && !exists) due += Due(date, rule.d("amount"), currencyForAccount(data, rule.s("account_id").ifBlank { null }, rule.s("currency", "EUR")), rule.s("type") == "income", rule.s("id"))
-            date = when (rule.s("frequency")) {
-                "weekly" -> date.plusWeeks(1)
-                "yearly" -> date.plusYears(1)
-                else -> { val month = YearMonth.from(date).plusMonths(1); month.atDay(rule.s("day_of_month").toIntOrNull()?.coerceIn(1, month.lengthOfMonth()) ?: date.dayOfMonth) }
-            }
+            date = nextRecurringDate(date, rule.s("frequency"), rule.s("day_of_month").toIntOrNull(), rule.s("interval_count").toDoubleOrNull()?.toInt())
         }
     }
     val payday = due.filter { it.income }.minByOrNull { it.date }

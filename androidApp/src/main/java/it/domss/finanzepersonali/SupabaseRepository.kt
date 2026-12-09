@@ -168,7 +168,9 @@ class SupabaseRepository(context: Context) {
                     call("/rest/v1/transactions", "POST", token, tx, mapOf("Prefer" to "return=minimal"))
                     changed = true
                 }
-                due = nextDue(due, rule.get("frequency").asString, rule.get("day_of_month")?.asInt ?: 1)
+                due = nextRecurringDate(due, rule.get("frequency").asString,
+                    rule.get("day_of_month")?.takeUnless { it.isJsonNull }?.asInt ?: 1,
+                    rule.get("interval_count")?.takeUnless { it.isJsonNull }?.asInt ?: 1)
                 generated++
             }
             val end = rule.get("end_date")?.takeUnless { it.isJsonNull }?.asString
@@ -181,15 +183,6 @@ class SupabaseRepository(context: Context) {
             changed = true
         }
         return changed
-    }
-
-    private fun nextDue(date: LocalDate, frequency: String, requestedDay: Int): LocalDate = when (frequency) {
-        "weekly" -> date.plusWeeks(1)
-        "yearly" -> date.plusYears(1).withDayOfMonth(minOf(requestedDay.coerceIn(1, 31), date.plusYears(1).lengthOfMonth()))
-        else -> {
-            val month = YearMonth.from(date).plusMonths(1)
-            month.atDay(minOf(requestedDay.coerceIn(1, 31), month.lengthOfMonth()))
-        }
     }
 
     suspend fun insert(session: CloudSession, table: String, values: JsonObject) {

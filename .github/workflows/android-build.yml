@@ -31,6 +31,8 @@ jobs:
           echo "/usr/local/lib/android/sdk/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
           yes | /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root=/usr/local/lib/android/sdk --licenses >/dev/null || true
           /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root=/usr/local/lib/android/sdk "platforms;android-37.0" "platform-tools"
+      - name: Unit tests
+        run: gradle :androidApp:testDebugUnitTest --stacktrace
       - name: Build debug APK
         run: gradle :androidApp:assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
