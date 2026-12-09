@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ChangeEvent } from 'react'
-import type { Session } from '@supabase/supabase-js'
+import type { Session, PasskeyListItem } from '@supabase/supabase-js'
 import {
   ArrowDownLeft, ArrowLeftRight, ArrowUpRight, BarChart3, CalendarClock, CalendarDays, CheckCircle2,
-  Download, FileUp, LayoutDashboard, LogOut, Pencil, Plus, Receipt,
-  RefreshCw, Repeat, Search, Tags, Target, Trash2, Wallet, WalletCards, X
+  Download, FileUp, Fingerprint, LayoutDashboard, LogOut, Pencil, Plus, Receipt,
+  RefreshCw, Repeat, ScanFace, Search, Settings, ShieldCheck, Tags, Target, Trash2, Wallet, WalletCards, X
 } from 'lucide-react'
+import { biometricLabel, detectDevice, deviceName, formatPasskeyDate, hasPlatformAuthenticator, isPasskeySupported, passkeyErrorMessage } from './lib/passkeys'
 import { isConfigured, supabase } from './lib/supabase'
 import { inspectSQLiteFile, importSQLitePreview } from './lib/sqliteImport'
 import { errorMessage } from './lib/errorMessage'
@@ -16,7 +17,7 @@ import { calculateMonthlyForecast } from './lib/monthlyForecast'
 import type { ImportPreview } from './lib/sqliteImport'
 
 type TxType = 'income' | 'expense' | 'transfer'
-type Tab = 'overview' | 'transactions' | 'accounts' | 'recurring' | 'goals' | 'reports' | 'categories' | 'calendar' | 'import'
+type Tab = 'overview' | 'transactions' | 'accounts' | 'recurring' | 'goals' | 'reports' | 'categories' | 'calendar' | 'import' | 'settings'
 type Account = { id:string; name:string; opening_balance:number; currency:string; notes:string }
 type Tx = { id:string; description:string; amount:number; type:TxType; occurred_on:string; category:string|null; category_id:string|null; account_id:string|null; to_account_id:string|null; recurring_rule_id:string|null; notes:string|null }
 type Recurring = { id:string; description:string; amount:number; type:TxType; category:string|null; account_id:string|null; to_account_id:string|null; frequency:'weekly'|'monthly'|'yearly'; next_due:string; active:boolean; day_of_month:number; start_date:string|null; end_date:string|null; notes:string|null }
@@ -78,6 +79,16 @@ export default function App() {
   const [importResult,setImportResult]=useState<{accounts:number;transactions:number;recurring:number;goals:number;skipped:number}|null>(null)
   const [importFileName,setImportFileName]=useState('')
   const [importBusy,setImportBusy]=useState(false)
+  const device=useMemo(()=>detectDevice(navigator.userAgent,navigator.maxTouchPoints),[])
+  const bioLabel=biometricLabel(device)
+  const BioIcon=device==='ios'?ScanFace:Fingerprint
+  const [passkeySupported]=useState(()=>isPasskeySupported())
+  const [platformAuthenticator,setPlatformAuthenticator]=useState<boolean|null>(null)
+  const [passkeys,setPasskeys]=useState<PasskeyListItem[]>([])
+  const [passkeysLoading,setPasskeysLoading]=useState(false)
+  const [passkeyBusy,setPasskeyBusy]=useState(false)
+
+  useEffect(()=>{void hasPlatformAuthenticator().then(setPlatformAuthenticator)},[])
 
   useEffect(()=>{
     if(!supabase){setAuthReady(true);return}
@@ -185,7 +196,54 @@ export default function App() {
     setBusy(false)
   }
 
-  async function logout(){await supabase?.auth.signOut();setTransactions([]);setAccounts([])}
+  async function loginWithPasskey() {
+    if(!supabase)return
+    setBusy(true);setError('');setAuthMessage('')
+    try {
+      const {error}=await supabase.auth.signInWithPasskey()
+      if(error)throw error
+    } catch(e) { setError(passkeyErrorMessage(e)) }
+    finally { setBusy(false) }
+  }
+  async function loadPasskeys() {
+    if(!supabase||!session)return
+    setPasskeysLoading(true)
+    try {
+      const {data,error}=await supabase.auth.passkey.list()
+      if(error)throw error
+      setPasskeys(data??[])
+    } catch(e) { setError(passkeyErrorMessage(e)) }
+    finally { setPasskeysLoading(false) }
+  }
+  useEffect(()=>{if(session&&tab==='settings')void loadPasskeys()},[session,tab])
+  async function enablePasskey() {
+    if(!supabase||!session)return
+    setPasskeyBusy(true);setError('');setNotice('')
+    try {
+      const {data,error}=await supabase.auth.registerPasskey()
+      if(error)throw error
+      const name=deviceName(device,navigator.userAgent)
+      const friendly=data.friendly_name?`${name} · ${data.friendly_name}`:name
+      await supabase.auth.passkey.update({passkeyId:data.id,friendlyName:friendly.slice(0,120)})
+      setNotice(`Accesso con ${bioLabel} attivato su questo dispositivo.`)
+      await loadPasskeys()
+    } catch(e) { setError(passkeyErrorMessage(e)) }
+    finally { setPasskeyBusy(false) }
+  }
+  async function removePasskey(item:PasskeyListItem) {
+    if(!supabase)return
+    if(!window.confirm(`Rimuovere l’accesso biometrico per “${item.friendly_name||'questo dispositivo'}”? Su quel dispositivo dovrai di nuovo accedere con email e password.`))return
+    setPasskeyBusy(true);setError('');setNotice('')
+    try {
+      const {error}=await supabase.auth.passkey.delete({passkeyId:item.id})
+      if(error)throw error
+      setNotice('Dispositivo rimosso. Ricorda di eliminare la passkey anche dalle impostazioni del dispositivo, se non ti serve più.')
+      await loadPasskeys()
+    } catch(e) { setError(passkeyErrorMessage(e)) }
+    finally { setPasskeyBusy(false) }
+  }
+
+  async function logout(){await supabase?.auth.signOut();setTransactions([]);setAccounts([]);setPasskeys([])}
 
   async function ensureCategory(name:string,kind:TxType) {
     if(!supabase||!session||!name.trim())return
@@ -404,12 +462,12 @@ export default function App() {
     .filter(({rule,occurred_on})=>!transactions.some(t=>t.recurring_rule_id===rule.id&&t.occurred_on===occurred_on))
   const nav:[Tab,string,typeof LayoutDashboard][]=[
     ['overview','Panoramica',LayoutDashboard],['transactions','Movimenti',Receipt],['accounts','Conti',WalletCards],
-    ['recurring','Ricorrenze',Repeat],['goals','Obiettivi',Target],['reports','Report',BarChart3],['categories','Categorie',Tags],['calendar','Scadenze',CalendarDays],['import','Importa database',FileUp]
+    ['recurring','Ricorrenze',Repeat],['goals','Obiettivi',Target],['reports','Report',BarChart3],['categories','Categorie',Tags],['calendar','Scadenze',CalendarDays],['import','Importa database',FileUp],['settings','Impostazioni',Settings]
   ]
   if(!isConfigured)return <main className="setup"><div className="setup-card"><div className="logo"><Wallet/></div><p className="eyebrow">FINANZE PERSONALI · CLOUD</p><h1>Configurazione<br/>necessaria.</h1><p>Imposta le variabili VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY nell'ambiente Vercel. Non usare mai la service role key nel frontend.</p></div></main>
   if(!authReady)return <main className="setup"><div className="setup-card">Caricamento sessione…</div></main>
   if(resetPasswordMode)return <main className="setup"><form className="setup-card" onSubmit={saveNewPassword}><div className="logo"><Wallet/></div><p className="eyebrow">FINANZE PERSONALI · CLOUD</p><h1>Nuova password.</h1><p>Inserisci la nuova password per il tuo account.</p><label>Nuova password</label><input type="password" required minLength={8} autoComplete="new-password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="Almeno 8 caratteri"/><button className="primary full" disabled={busy}>{busy?'Salvataggio…':'Salva nuova password'}</button>{error&&<p className="error">{error}</p>}</form></main>
-  if(!session)return <main className="setup"><form className="setup-card" onSubmit={login}><div className="logo"><Wallet/></div><p className="eyebrow">FINANZE PERSONALI · CLOUD</p><h1>{authMode==='login'?<>Bentornato<br/>nel tuo spazio.</>:<>Crea il tuo<br/>account.</>}</h1><p>{authMode==='login'?'Accedi con la tua email e la tua password.':'Registrati con email e password. Ti chiederemo di confermare il tuo indirizzo email.'}</p><div className="auth-switch"><button type="button" className={authMode==='login'?'active':''} onClick={()=>{setAuthMode('login');setError('');setAuthMessage('')}}>Accedi</button><button type="button" className={authMode==='signup'?'active':''} onClick={()=>{setAuthMode('signup');setError('');setAuthMessage('')}}>Crea account</button></div><label>Email</label><input type="email" required autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="nome@email.com"/><label>Password</label><input type="password" required minLength={8} autoComplete={authMode==='login'?'current-password':'new-password'} value={password} onChange={e=>setPassword(e.target.value)} placeholder="Almeno 8 caratteri"/>{authMode==='login'&&<button type="button" className="auth-link" onClick={()=>void resetPassword()} disabled={busy}>Password dimenticata?</button>}<button className="primary full" disabled={busy}>{busy?(authMode==='login'?'Accesso…':'Creazione account…'):(authMode==='login'?'Accedi':'Crea account')}</button>{authMessage&&<p className="success">{authMessage}</p>}{error&&<p className="error">{error}</p>}<p className="muted auth-footnote">La password viene gestita in modo sicuro da Supabase. Non viene salvata in chiaro.</p></form></main>
+  if(!session)return <main className="setup"><form className="setup-card" onSubmit={login}><div className="logo"><Wallet/></div><p className="eyebrow">FINANZE PERSONALI · CLOUD</p><h1>{authMode==='login'?<>Bentornato<br/>nel tuo spazio.</>:<>Crea il tuo<br/>account.</>}</h1><p>{authMode==='login'?'Accedi con la tua email e la tua password.':'Registrati con email e password. Ti chiederemo di confermare il tuo indirizzo email.'}</p><div className="auth-switch"><button type="button" className={authMode==='login'?'active':''} onClick={()=>{setAuthMode('login');setError('');setAuthMessage('')}}>Accedi</button><button type="button" className={authMode==='signup'?'active':''} onClick={()=>{setAuthMode('signup');setError('');setAuthMessage('')}}>Crea account</button></div><label>Email</label><input type="email" required autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="nome@email.com"/><label>Password</label><input type="password" required minLength={8} autoComplete={authMode==='login'?'current-password':'new-password'} value={password} onChange={e=>setPassword(e.target.value)} placeholder="Almeno 8 caratteri"/>{authMode==='login'&&<button type="button" className="auth-link" onClick={()=>void resetPassword()} disabled={busy}>Password dimenticata?</button>}<button className="primary full" disabled={busy}>{busy?(authMode==='login'?'Accesso…':'Creazione account…'):(authMode==='login'?'Accedi':'Crea account')}</button>{authMode==='login'&&passkeySupported&&<><div className="auth-divider"><span>oppure</span></div><button type="button" className="secondary full passkey-login" onClick={()=>void loginWithPasskey()} disabled={busy}><BioIcon size={18}/> Accedi con {bioLabel}</button></>}{authMessage&&<p className="success">{authMessage}</p>}{error&&<p className="error">{error}</p>}<p className="muted auth-footnote">La password viene gestita in modo sicuro da Supabase. Non viene salvata in chiaro.</p></form></main>
 
   return <main className="app">
     <header className="app-header"><div className="brand"><div className="logo small"><Wallet/></div><div><b>Finanze Personali</b><span>Il tuo quadro finanziario</span></div></div><div className="header-actions"><div className="cloud-pill"><span/>{loading?'Aggiornamento dati…':'Sincronizzato sul cloud'}</div><button className="icon-btn" onClick={backupJson} title="Scarica backup dati" aria-label="Scarica backup dati"><Download size={17}/></button><button className="icon-btn" onClick={()=>void loadAll()} title="Aggiorna" aria-label="Aggiorna dati"><RefreshCw size={17}/></button><button className="icon-btn" onClick={()=>void logout()} title="Esci" aria-label="Esci dall’account"><LogOut size={17}/></button></div></header>
@@ -461,6 +519,18 @@ export default function App() {
       {importPreview&&<div className="panel import-summary"><div className="panel-head"><div><p className="eyebrow">ANTEPRIMA LOCALE</p><h2>Dati riconosciuti</h2></div><span className="safe-pill"><CheckCircle2 size={14}/> Pronto</span></div><div className="import-counts">{Object.entries(importPreview.counts).map(([k,v])=><div key={k}><strong>{v}</strong><span>{{accounts:'Conti',transactions:'Movimenti',recurring:'Ricorrenze',goals:'Obiettivi'}[k as keyof ImportPreview['counts']]}</span></div>)}</div><div className="summary-detail"><div><span>Conti</span><b>{importPreview.accountNames.join(', ')||'Nessuno'}</b></div><div><span>Categorie</span><b>{importPreview.categories.join(', ')||'Nessuna'}</b></div><div><span>Periodo movimenti</span><b>{importPreview.dateRange.from?dateLabel(importPreview.dateRange.from)+' – '+dateLabel(importPreview.dateRange.to!):'Nessuno'}</b></div><div><span>Entrate riconosciute</span><b>{euro(importPreview.totalIncome)}</b></div><div><span>Uscite riconosciute</span><b>{euro(importPreview.totalExpense)}</b></div><div><span>Giroconti</span><b>{importPreview.transferCount}</b></div></div><p className="fingerprint">SHA-256: {importPreview.fingerprint}</p><button className="primary full-width" onClick={()=>void runImport()} disabled={importBusy}>Importa nel mio account</button></div>}
       {importResult&&<div className="panel import-summary"><div className="panel-head"><h2><CheckCircle2 className="green"/> Importazione completata</h2></div><div className="import-counts"><div><strong>{importResult.accounts}</strong><span>Conti nuovi</span></div><div><strong>{importResult.transactions}</strong><span>Movimenti nuovi</span></div><div><strong>{importResult.recurring}</strong><span>Ricorrenze nuove</span></div><div><strong>{importResult.goals}</strong><span>Obiettivi nuovi</span></div><div><strong>{importResult.skipped}</strong><span>Già importati / riutilizzati</span></div></div><p className="muted">L'importazione è associata al tuo account. Se ripeti lo stesso caricamento, gli elementi già mappati vengono saltati.</p></div>}
     </div><div className="notice-card"><b>Come funziona la migrazione</b><p>Il database viene analizzato nel browser tramite SQLite/WASM. Soltanto i record riconosciuti vengono inviati alla funzione SQL autenticata; l'importazione conserva gli ID originali in una mappa, rimonta i collegamenti ai conti e alle ricorrenze e può essere ripetuta senza duplicare i record. Il database originale sul computer non viene modificato.</p></div></section>}
+    {tab==='settings'&&<section className="page-section"><div className="page-heading"><div><p className="eyebrow">ACCOUNT E SICUREZZA</p><h1>Impostazioni</h1><p className="muted">Account collegato: <b>{session.user.email}</b></p></div></div>
+      <div className="two-column"><div className="panel"><div className="panel-head"><div><p className="eyebrow">ACCESSO RAPIDO</p><h2>Accesso biometrico</h2></div><span className="settings-icon"><BioIcon size={22}/></span></div>
+        <p className="muted">Accedi senza password usando {bioLabel}. Il riconoscimento avviene sul dispositivo: impronte e dati del volto non vengono mai inviati all’app o al server. Email e password restano sempre utilizzabili.</p>
+        {!passkeySupported?<div className="notice-card"><b>Non disponibile</b><p>Questo browser non supporta l’accesso biometrico. Su iPhone usa Safari, su Android Chrome, aggiornati all’ultima versione.</p></div>
+        :<>{platformAuthenticator===false&&<div className="notice-card"><b>Nessun sensore rilevato</b><p>Questo dispositivo non sembra avere Face ID, impronta o Windows Hello attivi. Puoi comunque provare: il browser potrebbe proporti di usare il telefono o una chiave di sicurezza.</p></div>}
+          <button className="primary full-width" onClick={()=>void enablePasskey()} disabled={passkeyBusy}><BioIcon size={17}/> {passkeyBusy?'Attivazione…':`Attiva ${bioLabel} su questo dispositivo`}</button></>}
+      </div>
+      <div className="panel"><div className="panel-head"><div><p className="eyebrow">DISPOSITIVI</p><h2>Dispositivi abilitati ({passkeys.length})</h2></div><button className="icon-btn" onClick={()=>void loadPasskeys()} disabled={passkeysLoading} title="Aggiorna elenco" aria-label="Aggiorna elenco dispositivi"><RefreshCw size={15}/></button></div>
+        {passkeysLoading&&passkeys.length===0?<div className="empty small-empty">Caricamento…</div>
+        :passkeys.length===0?<div className="empty small-empty">Nessun dispositivo abilitato. Attiva l’accesso biometrico su questo dispositivo per iniziare.</div>
+        :passkeys.map(p=><div className="management-row" key={p.id}><div className="account-icon"><ShieldCheck size={18}/></div><div className="grow"><b>{p.friendly_name||'Passkey'}</b><small>Attivato il {formatPasskeyDate(p.created_at)}</small><small>Ultimo accesso: {formatPasskeyDate(p.last_used_at)}</small></div><button className="icon-btn danger-btn" onClick={()=>void removePasskey(p)} disabled={passkeyBusy} aria-label={`Rimuovi dispositivo ${p.friendly_name||'passkey'}`}><Trash2 size={15}/></button></div>)}
+      </div></div></section>}
     {goalSaving&&<div className="dialog-backdrop"><section ref={goalSavingDialog} className="dialog-card" role="dialog" aria-modal="true" aria-labelledby="goal-saving-title"><div className="panel-head"><div><p className="eyebrow">OBIETTIVO</p><h2 id="goal-saving-title">Aggiungi una quota</h2></div><button type="button" className="icon-btn" aria-label="Chiudi finestra aggiunta quota" onClick={()=>{if(!busy){setGoalSaving(null);setGoalSavingError('')}}}><X size={17}/></button></div><p className="muted">Aggiungi un importo a “{goalSaving.name}”.</p><form className="stack-form" onSubmit={saveGoalSaving}><label htmlFor="goal-saving-amount">Importo (€)</label><input id="goal-saving-amount" ref={goalSavingInput} type="text" inputMode="decimal" autoComplete="off" placeholder="Es. 25,00" value={goalSavingAmount} onChange={event=>setGoalSavingAmount(event.target.value)} aria-describedby={goalSavingError?'goal-saving-error':undefined}/>{goalSavingError&&<p id="goal-saving-error" className="error" role="alert">{goalSavingError}</p>}<div className="form-actions"><button type="button" className="secondary" disabled={busy} onClick={()=>{setGoalSaving(null);setGoalSavingError('')}}>Annulla</button><button type="submit" className="primary" disabled={busy}>{busy?'Salvataggio…':'Aggiungi quota'}</button></div></form></section></div>}
     <footer>Finanze Personali Cloud · I tuoi dati sono privati e accessibili solo dal tuo account.</footer>
   </main>

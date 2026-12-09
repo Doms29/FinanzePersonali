@@ -23,6 +23,13 @@ Stato del progetto configurato: `0001_initial_schema.sql` è già stata eseguita
 
 ## Funzioni applicative
 - Registrazione e accesso tramite email e password con Supabase Auth; conferma email al primo accesso.
+- Accesso biometrico con passkey (Face ID su iPhone, impronta o volto su Android, Touch ID, Windows Hello): si attiva da **Impostazioni → Accesso biometrico** dopo aver effettuato l'accesso con email e password; nella stessa pagina si vedono e si rimuovono i dispositivi abilitati.
+
+## Accesso biometrico (passkey)
+- Usa le passkey di Supabase Auth (`supabase.auth.registerPasskey()`, `signInWithPasskey()`, `passkey.list()/update()/delete()`), quindi richiede `@supabase/supabase-js` 2.105 o successivo. La funzione è in beta su Supabase.
+- Configurazione Supabase: Dashboard → Authentication → Passkeys attivo, Relying Party ID `finanzepersonali-domss.vercel.app`, origine `https://finanzepersonali-domss.vercel.app`.
+- Le passkey funzionano solo sull'indirizzo di produzione: sulle anteprime Vercel e su `localhost` il pulsante mostra un messaggio di errore. Se cambia il dominio, le passkey esistenti vanno ricreate.
+- I dati biometrici restano sul dispositivo; il server riceve solo la firma crittografica della passkey.
 - Dashboard mensile: saldo disponibile calcolato fino a oggi, entrate e uscite del mese selezionato, conti, ricorrenze e uscite per categoria.
 - Movimenti: entrata, uscita e giroconto; ricerca, filtri per tipo/conto/mese/categoria, modifica, eliminazione ed esportazione CSV.
 - Conti multipli con saldo iniziale, note e calcolo saldo da movimenti.
