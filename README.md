@@ -1,5 +1,10 @@
 # Finanze Personali
 
+> **Archivio.** Questo branch contiene la vecchia app desktop (Python/SQLite), che non è più sviluppata.
+> La versione attuale è l'app cloud (sito web e app Android) sul branch [`cloud-migration`](https://github.com/Doms29/FinanzePersonali/tree/cloud-migration).
+> I dati del vecchio database si possono trasferire dall'app cloud con **Importa database**.
+> Il branch resta disponibile perché i programmi desktop già installati leggono da qui `version.json`.
+
 Applicazione desktop locale per la gestione delle finanze personali, con database SQLite.
 
 ## Piattaforme
