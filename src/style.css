@@ -43,3 +43,12 @@
 .budget-head{display:flex;align-items:center;gap:10px;min-width:0}.budget-head b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#e8edf5}.budget-head span{color:#b8c5d8;font-size:12px;white-space:nowrap}.budget-head .row-actions{margin-left:2px}
 .budget-progress.warning span{background:#f5b453}.budget-progress.over span{background:#ff7b82}.budget-row.warning small{color:#f5c27a}.budget-row.over small{color:#ff9aa0}
 @media(max-width:650px){.budget-head{flex-wrap:wrap}.budget-head span{order:3;width:100%}}
+
+/* Grafici dell'andamento (pagina Report) */
+.trend-heading{margin:26px 0 4px}.trend-heading h2{margin:2px 0 4px}.trend-panel{margin-top:14px}.trend-panel .panel-head p{margin:4px 0 0;font-size:12px}
+.chart{position:relative;width:100%;min-width:0}.chart svg{display:block;overflow:visible}.chart svg:focus{outline:none}.chart svg:focus-visible,.chart .chart-focusable:focus-visible{outline:2px solid #84b9f3;outline-offset:2px;border-radius:8px}
+.chart-legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0 0 10px;color:#9eabc0;font-size:12px}.chart-legend span{display:inline-flex;align-items:center;gap:7px}
+.chart-key{display:inline-block;flex-shrink:0}.chart-key.rect{width:10px;height:10px;border-radius:3px}.chart-key.dot{width:10px;height:10px;border-radius:50%}.chart-key.line{width:14px;height:2px;border-radius:2px}
+.chart-tooltip{position:absolute;z-index:5;width:max-content;max-width:240px;padding:9px 11px;border-radius:10px;background:#0b1423;border:1px solid #34445c;box-shadow:0 8px 24px rgba(0,0,0,.35);pointer-events:none;font-size:12px;color:#9eabc0}
+.chart-tooltip-title{color:#e8edf5;font-weight:600;margin-bottom:5px}.chart-tooltip-row{display:flex;align-items:center;gap:7px;margin-top:3px}.chart-tooltip-row span{white-space:nowrap}.chart-tooltip-row b{color:#e8edf5;font-size:13px;font-variant-numeric:tabular-nums}.chart-tooltip-foot{margin-top:6px;padding-top:6px;border-top:1px solid #253247}
+.chart-table{margin-top:10px;font-size:12px;color:#9eabc0}.chart-table summary{cursor:pointer;color:#b9f486;font-weight:600;width:max-content}.chart-table table{width:100%;margin-top:8px;border-collapse:collapse}.chart-table caption{text-align:left;padding-bottom:6px;color:#9eabc0}.chart-table th,.chart-table td{padding:6px 8px;border-bottom:1px solid #253247;text-align:right;font-variant-numeric:tabular-nums}.chart-table th:first-child{text-align:left;color:#e8edf5;font-weight:500}.chart-table thead th{color:#9eabc0;font-weight:600}

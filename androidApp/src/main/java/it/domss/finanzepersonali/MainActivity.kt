@@ -837,17 +837,48 @@ private fun Dashboard(data: FinanceData, allowance: Allowance, displayCurrency: 
     val income = incomeValues.filterNotNull().sum()
     val expense = expenseValues.filterNotNull().sum()
     val reportSuspended = incomeValues.any { it == null } || expenseValues.any { it == null }
+    val trends = remember(data, displayCurrency, quote) { buildTrends(data, displayCurrency, quote, month) }
     LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Text("Riepilogo $month", color = Muted) }
         item { if (reportSuspended) Text("Cambio non disponibile: report sospeso per evitare totali incompleti.", color = Color(0xFFFFA0A5)) else Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { MetricCard("Entrate", money(income, displayCurrency), Modifier.weight(1f)); MetricCard("Uscite", money(expense, displayCurrency), Modifier.weight(1f)) } }
         if (!reportSuspended) item { MetricCard("Differenza", money(income - expense, displayCurrency), Modifier.fillMaxWidth()) }
         item { Text("Uscite per categoria", fontSize = 18.sp, fontWeight = FontWeight.SemiBold) }
         if (!reportSuspended) items(rows.filter { it.s("type") == "expense" }.groupBy { it.s("category", "Senza categoria") }.map { (category, txs) -> category to txs.sumOf { converted(it) ?: 0.0 } }.sortedByDescending { it.second }) { (category, amount) -> SimpleRow(category, "Questo mese", money(amount, displayCurrency), false) }
+        item { Column(Modifier.padding(top = 14.dp)) { Text("ANDAMENTO", color = Mint, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp); Text("Ultimi 12 mesi", fontSize = 18.sp, fontWeight = FontWeight.SemiBold); Text("Tocca o trascina sui grafici per leggere un mese.", color = Muted, fontSize = 12.sp) } }
+        if (trends == null) item { Text("Grafici sospesi: manca il cambio online per convertire tutte le valute.", color = Color(0xFFFFA0A5)) }
+        else {
+            item { TrendCard("Saldo a fine mese", "Saldi iniziali più i movimenti registrati fino a fine mese.") { BalanceTrendChart(trends.balances, displayCurrency) } }
+            item { TrendCard("Entrate e uscite", "Totale per mese, giroconti esclusi.") { IncomeExpenseChart(trends.totals, displayCurrency) } }
+            item { TrendCard("Uscite per categoria", "${monthLabel(month)} rispetto a ${monthLabel(previousMonth(month))}.") { if (trends.categories.isEmpty()) Text("Nessuna uscita in questi due mesi.", color = Muted) else CategoryComparisonChart(trends.categories, month, previousMonth(month), displayCurrency) } }
+        }
     }
 }
 
 @Composable private fun EmptyState(title: String, detail: String, modifier: Modifier) { Column(modifier.fillMaxSize().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) { Icon(Icons.Default.Inbox, null, tint = Muted, modifier = Modifier.size(40.dp)); Spacer(Modifier.height(12.dp)); Text(title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold); Spacer(Modifier.height(6.dp)); Text(detail, color = Muted) } }
 @Composable private fun NoticeCard(text: String, isError: Boolean, dismiss: () -> Unit) { Surface(color = if (isError) Color(0xFF4A202A) else Color(0xFF1E382E), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) { Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text(text, color = if (isError) Color(0xFFFFA0A5) else Mint, modifier = Modifier.weight(1f), fontSize = 13.sp); IconButton(onClick = dismiss, modifier = Modifier.size(28.dp)) { Icon(Icons.Default.Close, "Chiudi", tint = Muted) } } } }
+private class TrendData(val balances: List<MonthBalance>, val totals: List<MonthTotals>, val categories: List<CategoryComparison>)
+
+/** Serie dei grafici nella valuta di visualizzazione; null se manca il cambio per convertire. */
+private fun buildTrends(data: FinanceData, displayCurrency: String, quote: FxQuote?, endMonth: String): TrendData? {
+    val txs = data.transactions.map { tx ->
+        val amount = convertAmount(tx.d("amount"), currencyForAccount(data, tx.s("account_id").ifBlank { null }, tx.s("currency", "EUR")), displayCurrency, quote) ?: return null
+        TrendTx(tx.s("type"), amount, tx.s("occurred_on"), tx.s("category").ifBlank { null })
+    }
+    val opening = data.accounts.sumOf { a -> convertAmount(a.d("opening_balance"), a.s("currency", "EUR"), displayCurrency, quote) ?: return null }
+    val months = lastMonths(endMonth, 12)
+    return TrendData(monthEndBalances(opening, txs, months), monthlyIncomeExpense(txs, months), categoryComparison(txs, endMonth, 6))
+}
+
+@Composable private fun TrendCard(title: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) {
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 10.dp))
+            content()
+        }
+    }
+}
+
 internal fun budgetLinesFor(data: FinanceData, month: String, quote: FxQuote?): List<BudgetLine> = calculateBudgetProgress(
     data.budgets.map { BudgetInput(it.s("id"), it.s("category_id"), it.d("amount"), it.s("currency", "EUR")) },
     data.categories.associate { it.s("id") to it.s("name") },
