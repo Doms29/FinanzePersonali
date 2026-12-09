@@ -25,6 +25,19 @@ Stato del progetto configurato: `0001_initial_schema.sql` è già stata eseguita
 - Registrazione e accesso tramite email e password con Supabase Auth; conferma email al primo accesso.
 - Accesso biometrico con passkey (Face ID su iPhone, impronta o volto su Android, Touch ID, Windows Hello): si attiva da **Impostazioni → Accesso biometrico** dopo aver effettuato l'accesso con email e password; nella stessa pagina si vedono e si rimuovono i dispositivi abilitati.
 
+## Struttura del codice
+**Sito (`src/`)**
+- `App.tsx`: accesso, intestazione, navigazione e finestre comuni.
+- `state/useFinanceApp.tsx`: stato, caricamento dei dati e azioni (salva, elimina, genera ricorrenze…); condiviso con le pagine tramite `state/FinanceContext.tsx` (`useFinance()`).
+- `pages/*Page.tsx`: una pagina per scheda (Panoramica, Movimenti, Conti, Ricorrenze, Obiettivi, Report, Categorie, Scadenze, Importa, Impostazioni).
+- `components/`, `BudgetBars.tsx`, `TrendCharts.tsx`, `StatementImport.tsx`, `InstallCard.tsx`: componenti riutilizzati.
+- `lib/`: calcoli senza interfaccia (con test in `tests/`), `types.ts`: tipi dei dati, `lib/format.ts`: formati e valori iniziali dei moduli.
+- Formattazione: `npm run format` (Prettier).
+
+**App Android (`androidApp/src/main/java/it/domss/finanzepersonali/`)**
+- `MainActivity.kt`: avvio, sessione, blocco biometrico e navigazione; `Dashboard.kt`, `Lists.kt`, `ReportScreen.kt`, `BudgetUi.kt`, `Dialogs.kt`, `AuthScreens.kt`, `SettingsCards.kt`, `AppUpdates.kt`: schermate e componenti; `Theme.kt`, `Formatting.kt`: colori e formati.
+- Logica pura con test: `RecurringDates.kt`, `Budgets.kt`, `Trends.kt`, `NotificationChecks.kt`, `Backup.kt`; dati: `SupabaseRepository.kt`.
+
 ## Piattaforme (strada A)
 - **Telefono Android:** app nativa Kotlin/Compose (`androidApp/`), pubblicata come APK firmato a ogni modifica.
 - **Computer (Windows/macOS):** il sito installato come app da Chrome o Edge (PWA: finestra propria, icona nella barra, aggiornamenti automatici). Sul computer il sito mostra una scheda "Installa sul computer".
