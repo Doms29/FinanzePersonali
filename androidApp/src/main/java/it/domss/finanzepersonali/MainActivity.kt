@@ -26,6 +26,10 @@ import com.google.gson.JsonObject
 import java.time.LocalDate
 import java.util.Locale
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** Per quanto resta visibile l'avviso "Movimento eliminato · Annulla" (come sul sito). */
+private const val UNDO_DELETE_MS = 6_000L
 
 // FragmentActivity (sottoclasse di ComponentActivity) è richiesta da BiometricPrompt.
 class MainActivity : FragmentActivity() {
@@ -49,6 +53,7 @@ internal fun FinanceApp(repo: SupabaseRepository) {
     val colors = darkColorScheme(primary = Mint, onPrimary = AccentForeground, background = Ink, surface = Panel, onSurface = Color(0xFFE7ECF5), onSurfaceVariant = Muted, outline = Hairline)
     MaterialTheme(colorScheme = colors) {
         val scope = rememberCoroutineScope()
+        val snackbarHost = remember { SnackbarHostState() }
         var session by remember { mutableStateOf(repo.restoreSession()) }
         var ready by remember { mutableStateOf(false) }
         var data by remember { mutableStateOf(FinanceData()) }
@@ -186,8 +191,33 @@ internal fun FinanceApp(repo: SupabaseRepository) {
                 val computed = remember(data, displayCurrency, fxQuote) { calculateAllowance(data, displayCurrency, fxQuote) }
                 val budgetLines = remember(data, fxQuote) { budgetLinesFor(data, LocalDate.now().toString().take(7), fxQuote) }
                 val hasUnavailableFx = fxQuote == null && (computed.balance == null || (computed.payday != null && computed.reserved == null))
+                // Eliminazione immediata del movimento; per 6 secondi "Annulla" reinserisce la stessa riga (stesso id), come sul sito.
+                fun deleteMovement(tx: JsonObject) {
+                    val active = session ?: return
+                    scope.launch {
+                        loading = true
+                        val deleted = runCatching { repo.delete(active, "transactions", tx.s("id")); repo.load(active) }
+                            .onSuccess { data = it; banner = "" }
+                            .onFailure { error = it.message ?: "Eliminazione non riuscita." }
+                            .isSuccess
+                        loading = false
+                        if (!deleted) return@launch
+                        snackbarHost.currentSnackbarData?.dismiss()
+                        val result = withTimeoutOrNull(UNDO_DELETE_MS) {
+                            snackbarHost.showSnackbar("Movimento eliminato · ${tx.s("description")}", actionLabel = "Annulla", withDismissAction = true, duration = SnackbarDuration.Indefinite)
+                        }
+                        if (result == SnackbarResult.ActionPerformed) {
+                            loading = true
+                            runCatching { repo.insert(active, "transactions", tx); repo.load(active) }
+                                .onSuccess { data = it; banner = "Movimento ripristinato." }
+                                .onFailure { error = "Ripristino non riuscito: ${it.message ?: "errore sconosciuto"}" }
+                            loading = false
+                        }
+                    }
+                }
                 Scaffold(
                     containerColor = Ink,
+                    snackbarHost = { SnackbarHost(snackbarHost) { Snackbar(it, containerColor = Panel, contentColor = Color.White, actionColor = Mint, dismissActionContentColor = Muted) } },
                     bottomBar = { NavigationBar(containerColor = Panel) {
                         listOf("Panoramica" to Icons.Default.Dashboard, "Movimenti" to Icons.Default.ReceiptLong, "Conti" to Icons.Default.AccountBalanceWallet, "Altro" to Icons.Default.MoreHoriz).forEach { (label, icon) ->
                             NavigationBarItem(selected = page == label || (page != "Panoramica" && page != "Movimenti" && page != "Conti" && label == "Altro"), onClick = { page = label; error = "" }, icon = { Icon(icon, null) }, label = { Text(label, fontSize = 11.sp) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Mint, selectedTextColor = Mint, indicatorColor = Mint.copy(alpha = .14f), unselectedIconColor = Muted, unselectedTextColor = Muted))
@@ -214,7 +244,7 @@ internal fun FinanceApp(repo: SupabaseRepository) {
                         if (banner.isNotBlank()) NoticeCard(banner, false) { banner = "" }
                         when (page) {
                             "Panoramica" -> Dashboard(data, computed, displayCurrency, hasUnavailableFx, Modifier.weight(1f), onOpen = { page = it }, onRefresh = { refresh() }, budgets = budgetLines)
-                            "Movimenti" -> MovementList(data, Modifier.weight(1f), onEdit = { editingRecord = it; form = "Movimenti" }, onDelete = { pendingDelete = DeleteTarget("transactions", it) })
+                            "Movimenti" -> MovementList(data, Modifier.weight(1f), onEdit = { editingRecord = it; form = "Movimenti" }, onDelete = { deleteMovement(it) })
                             "Conti" -> AccountList(data, Modifier.weight(1f), onEdit = { editingRecord = it; form = "Conti" }, onDelete = { pendingDelete = DeleteTarget("accounts", it) })
                             else -> OtherPages(page, data, displayCurrency, fxQuote, hasUnavailableFx, Modifier.weight(1f), onPage = { page = it }, onAddSaving = { savingGoal = it; savingAmount = "" }, onEdit = { table, item -> editingRecord = item; form = when (table) { "recurring_rules" -> "Ricorrenze"; "savings_goals" -> "Obiettivi"; "budgets" -> "Budget"; else -> "Categorie" } }, onDelete = { table, item -> pendingDelete = DeleteTarget(table, item) }, onAccentChange = { hex -> accentHexSetting = hex; accentPrefs.edit().putString("accent_hex", hex).apply() }, biometricEnabled = biometricEnabled, onBiometricChange = { setBiometric(it) }, budgetLines = budgetLines)
                         }

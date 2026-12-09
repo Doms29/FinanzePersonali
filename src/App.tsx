@@ -53,6 +53,9 @@ function AppRoot() {
     error,
     notice,
     setNotice,
+    deletedTx,
+    undoDeleteTransaction,
+    dismissDeletedTx,
     setError,
     goalSaving,
     setGoalSaving,
@@ -328,6 +331,21 @@ function AppRoot() {
           <CheckCircle2 size={16} />
           {notice}
           <button onClick={() => setNotice('')} aria-label="Chiudi">
+            <X size={15} />
+          </button>
+        </div>
+      )}
+
+      {deletedTx && (
+        <div className="undo-toast" role="status">
+          <span>
+            Movimento eliminato
+            <small>{deletedTx.description}</small>
+          </span>
+          <button className="undo-action" onClick={undoDeleteTransaction}>
+            Annulla
+          </button>
+          <button className="undo-close" onClick={dismissDeletedTx} aria-label="Chiudi">
             <X size={15} />
           </button>
         </div>

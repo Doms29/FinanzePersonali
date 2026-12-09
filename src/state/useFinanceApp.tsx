@@ -49,6 +49,9 @@ import { recurringDatesInMonth } from '../lib/recurringDates'
 import { supabase } from '../lib/supabase'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
+/** Per quanto resta visibile l'avviso "Movimento eliminato · Annulla". */
+const UNDO_DELETE_MS = 6000
+
 /** Stato, dati e azioni dell'app (prima erano nel componente App). */
 export function useFinanceApp() {
   const [session, setSession] = useState<Session | null>(null)
@@ -81,6 +84,8 @@ export function useFinanceApp() {
   const [busy, setBusy] = useState(false)
   const [error, setErrorState] = useState('')
   const [notice, setNotice] = useState('')
+  const [deletedTx, setDeletedTx] = useState<Tx | null>(null)
+  const undoTimer = useRef<number | undefined>(undefined)
   const setError = (message: string) => {
     setErrorState(message)
     if (message) setNotice('')
@@ -645,14 +650,33 @@ export function useFinanceApp() {
     }
     setBusy(false)
   }
+  // Eliminazione immediata; per qualche secondo l'avviso "Annulla" reinserisce la stessa riga (stesso id).
   async function deleteTransaction(id: string) {
-    if (!supabase || !window.confirm('Eliminare definitivamente questo movimento?')) return
+    if (!supabase) return
+    const row = transactions.find(t => t.id === id)
     const { error } = await supabase.from('transactions').delete().eq('id', id)
-    if (error) setError(error.message)
-    else {
-      setNotice('Movimento eliminato.')
-      await loadAll()
-    }
+    if (error) return setError(error.message)
+    window.clearTimeout(undoTimer.current)
+    if (row) {
+      setNotice('')
+      setDeletedTx(row)
+      undoTimer.current = window.setTimeout(() => setDeletedTx(null), UNDO_DELETE_MS)
+    } else setNotice('Movimento eliminato.')
+    await loadAll()
+  }
+  async function undoDeleteTransaction() {
+    const row = deletedTx
+    window.clearTimeout(undoTimer.current)
+    setDeletedTx(null)
+    if (!supabase || !row) return
+    const { error } = await supabase.from('transactions').insert(row)
+    if (error) return setError(`Ripristino non riuscito: ${error.message}`)
+    setNotice('Movimento ripristinato.')
+    await loadAll()
+  }
+  function dismissDeletedTx() {
+    window.clearTimeout(undoTimer.current)
+    setDeletedTx(null)
   }
   function backupJson() {
     const backup = {
@@ -1234,6 +1258,9 @@ export function useFinanceApp() {
     setErrorState,
     notice,
     setNotice,
+    deletedTx,
+    undoDeleteTransaction,
+    dismissDeletedTx,
     setError,
     txForm,
     setTxForm,
