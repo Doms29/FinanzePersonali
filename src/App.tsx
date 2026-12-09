@@ -8,7 +8,6 @@ import {
 } from 'lucide-react'
 import { biometricLabel, detectDevice, deviceName, formatPasskeyDate, hasPlatformAuthenticator, isPasskeySupported, passkeyErrorMessage } from './lib/passkeys'
 import { isConfigured, supabase } from './lib/supabase'
-import { inspectSQLiteFile, importSQLitePreview } from './lib/sqliteImport'
 import { errorMessage } from './lib/errorMessage'
 import { addInterval, recurringDatesInMonth } from './lib/recurringDates'
 import { parseEuroAmount } from './lib/money'
@@ -486,7 +485,7 @@ export default function App() {
   async function inspectFile(e:ChangeEvent<HTMLInputElement>){
     const file=e.target.files?.[0];if(!file)return
     setImportBusy(true);setError('');setImportPreview(null);setImportResult(null);setImportFileName(file.name)
-    try{const p=await inspectSQLiteFile(file);setImportPreview(p);setNotice('Analisi completata. Il database non è ancora stato importato.')}
+    try{const {inspectSQLiteFile}=await import('./lib/sqliteImport');const p=await inspectSQLiteFile(file);setImportPreview(p);setNotice('Analisi completata. Il database non è ancora stato importato.')}
     catch(err){setError(errorMessage(err))}
     setImportBusy(false);e.target.value=''
   }
@@ -494,7 +493,7 @@ export default function App() {
     if(!importPreview)return
     if(!window.confirm('Avviare l’importazione? I dati esistenti non saranno cancellati; i record già importati verranno saltati.'))return
     setImportBusy(true);setError('')
-    try{const result=await importSQLitePreview(importPreview);setImportResult(result);setNotice('Importazione completata.');await loadAll()}
+    try{const {importSQLitePreview}=await import('./lib/sqliteImport');const result=await importSQLitePreview(importPreview);setImportResult(result);setNotice('Importazione completata.');await loadAll()}
     catch(e){setError(errorMessage(e))}
     setImportBusy(false)
   }
