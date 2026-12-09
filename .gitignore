@@ -19,3 +19,7 @@ local.properties
 *.db
 *.sqlite
 *.sqlite3
+
+# Estratti conto bancari (dati personali): mai nel repository
+account-statement*.csv
+*statement*.csv
