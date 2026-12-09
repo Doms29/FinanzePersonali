@@ -71,6 +71,12 @@ class SharedFixturesTest {
         }
     }
 
+    @Test fun moneyFormat() {
+        for (c in load("money-format.json")) {
+            assertEquals(c.str("name"), c.str("expected"), money(c.num("amount")!!, c.str("currency")!!))
+        }
+    }
+
     @Test fun spendingAllowance() {
         for (c in load("spending-allowance.json")) {
             val name = c.str("name")

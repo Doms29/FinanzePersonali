@@ -1,0 +1,13 @@
+{
+  "description": "Formato degli importi: punto per le migliaia (sempre, anche sotto 10.000), virgola per i decimali, spazio non separabile (\\u00a0) prima del simbolo. Arrotondamento a 2 decimali, metà verso l'alto.",
+  "cases": [
+    { "name": "migliaia sotto 10.000", "amount": 6382, "currency": "EUR", "expected": "6.382,00 €" },
+    { "name": "sotto mille", "amount": 999.5, "currency": "EUR", "expected": "999,50 €" },
+    { "name": "milioni", "amount": 1234567.891, "currency": "EUR", "expected": "1.234.567,89 €" },
+    { "name": "negativo", "amount": -1234.5, "currency": "EUR", "expected": "-1.234,50 €" },
+    { "name": "zero", "amount": 0, "currency": "EUR", "expected": "0,00 €" },
+    { "name": "arrotondamento metà in su", "amount": 0.125, "currency": "EUR", "expected": "0,13 €" },
+    { "name": "arrotondamento che cambia le migliaia", "amount": 999.999, "currency": "EUR", "expected": "1.000,00 €" },
+    { "name": "dollari", "amount": 6382, "currency": "USD", "expected": "6.382,00 USD" }
+  ]
+}

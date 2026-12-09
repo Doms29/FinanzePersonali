@@ -6,6 +6,7 @@ import { addInterval } from '../src/lib/recurringDates.ts'
 import { calculateBudgetProgress } from '../src/lib/budgets.ts'
 import { categoryComparison, lastMonths, monthEndBalances, monthlyIncomeExpense } from '../src/lib/trends.ts'
 import { calculateSpendingAllowance } from '../src/lib/spendingAllowance.ts'
+import { formatCurrency } from '../src/lib/currency.ts'
 
 const load = name => JSON.parse(readFileSync(new URL(`../shared-tests/${name}`, import.meta.url), 'utf8'))
 const close = (actual, expected, label) => {
@@ -39,6 +40,12 @@ for (const c of load('trends.json').cases) {
     assert.deepEqual(monthEndBalances(c.opening, c.transactions, months).map(r => r.balance), c.expected.balances)
     assert.deepEqual(monthlyIncomeExpense(c.transactions, months), c.expected.totals)
     assert.deepEqual(categoryComparison(c.transactions, c.endMonth, c.maxCategories), c.expected.categories)
+  })
+}
+
+for (const c of load('money-format.json').cases) {
+  test(`[condiviso] formato importi: ${c.name}`, () => {
+    assert.equal(formatCurrency(c.amount, c.currency), c.expected)
   })
 }
 

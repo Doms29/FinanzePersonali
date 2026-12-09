@@ -8,13 +8,23 @@ import com.google.gson.JsonObject
 import org.json.JSONArray
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.text.NumberFormat
+import java.math.RoundingMode
+import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
 import java.time.LocalDate
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal fun money(value: Double, currency: String = "EUR"): String = NumberFormat.getCurrencyInstance(Locale.ITALY).apply { this.currency = java.util.Currency.getInstance(if (currency == "USD") "USD" else "EUR") }.format(value)
+/** Simboli fissi: punto per le migliaia, virgola per i decimali (non dipendono dalla versione di Android). */
+private val italianSymbols = DecimalFormatSymbols(Locale.ITALY).apply { groupingSeparator = '.'; decimalSeparator = ','; minusSign = '-' }
+
+/** Numero con le migliaia sempre separate ("6.382"), arrotondato a metà verso l'alto come sul sito. */
+internal fun groupedNumber(value: Double, decimals: Int): String =
+    DecimalFormat(if (decimals > 0) "#,##0." + "0".repeat(decimals) else "#,##0", italianSymbols).apply { roundingMode = RoundingMode.HALF_UP }.format(value)
+
+/** Stesso risultato del sito (shared-tests/money-format.json): "6.382,00 €", "6.382,00 USD". */
+internal fun money(value: Double, currency: String = "EUR"): String = groupedNumber(value, 2) + " " + (if (currency == "USD") "USD" else "€")
 
 internal data class FxQuote(val eurToUsd: Double, val date: String)
 

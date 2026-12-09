@@ -15,5 +15,6 @@ se una delle due non viene aggiornata, i test lo segnalano prima della pubblicaz
 | `budgets.json` | `calculateBudgetProgress` | `calculateBudgetProgress` |
 | `trends.json` | `monthEndBalances`, `monthlyIncomeExpense`, `categoryComparison` | stesse funzioni in `Trends.kt` |
 | `spending-allowance.json` | `calculateSpendingAllowance` | `calculateAllowance` |
+| `money-format.json` | `formatCurrency` | `money` (`Formatting.kt`) |
 
 Le righe usano gli stessi campi delle tabelle Supabase (`occurred_on`, `next_due`, `interval_count`…).

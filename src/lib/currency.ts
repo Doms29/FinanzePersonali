@@ -44,5 +44,6 @@ export function convertCurrency(amount: number, from: Currency, to: Currency, eu
 }
 
 export function formatCurrency(amount: number, currency: Currency): string {
-  return new Intl.NumberFormat('it-IT', { style: 'currency', currency }).format(amount)
+  // 'always': in italiano Intl separa le migliaia solo da 10.000 in su ("6382,00 €"); così diventa "6.382,00 €".
+  return new Intl.NumberFormat('it-IT', { style: 'currency', currency, useGrouping: 'always' }).format(amount)
 }

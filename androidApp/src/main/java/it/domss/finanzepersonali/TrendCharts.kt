@@ -72,7 +72,7 @@ internal fun niceTicks(minValue: Double, maxValue: Double, count: Int = 4): List
 private fun axisMoney(value: Double, currency: String): String {
     val symbol = if (currency == "USD") "$" else "€"
     if (kotlin.math.abs(value) >= 10_000) return "${NumberFormat.getNumberInstance(Locale.ITALY).apply { maximumFractionDigits = 1 }.format(value / 1000)}k $symbol"
-    return "${NumberFormat.getIntegerInstance(Locale.ITALY).format(value)} $symbol"
+    return "${groupedNumber(value, 0)} $symbol"
 }
 
 private fun DrawScope.label(measurer: TextMeasurer, text: String, x: Float, y: Float, alignEnd: Boolean = false, center: Boolean = false, color: Color = InkMuted, bold: Boolean = false) {

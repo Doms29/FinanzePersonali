@@ -45,7 +45,7 @@ function niceTicks(min: number, max: number, count = 4): number[] {
 
 function axisMoney(value: number, currency: Currency) {
   const compact = Math.abs(value) >= 10000
-  return new Intl.NumberFormat('it-IT', { style: 'currency', currency, maximumFractionDigits: compact ? 1 : 0, notation: compact ? 'compact' : 'standard' }).format(value)
+  return new Intl.NumberFormat('it-IT', { style: 'currency', currency, maximumFractionDigits: compact ? 1 : 0, useGrouping: 'always', notation: compact ? 'compact' : 'standard' }).format(value)
 }
 
 function Tooltip({ x, y, width, children }: { x: number; y: number; width: number; children: ReactNode }) {
