@@ -77,12 +77,12 @@ private fun parseAccentColor(hex: String): Color = runCatching { Color(android.g
 private fun accentHex(color: Color): String = String.format(Locale.ROOT, "#%06X", 0xFFFFFF and color.toArgb())
 private val Muted = Color(0xFFA0AEC2)
 private val Hairline = Color(0xFF29374D)
-private fun money(value: Double, currency: String = "EUR"): String = NumberFormat.getCurrencyInstance(Locale.ITALY).apply { this.currency = java.util.Currency.getInstance(if (currency == "USD") "USD" else "EUR") }.format(value)
-private data class FxQuote(val eurToUsd: Double, val date: String)
+internal fun money(value: Double, currency: String = "EUR"): String = NumberFormat.getCurrencyInstance(Locale.ITALY).apply { this.currency = java.util.Currency.getInstance(if (currency == "USD") "USD" else "EUR") }.format(value)
+internal data class FxQuote(val eurToUsd: Double, val date: String)
 private data class AppUpdate(val versionName: String, val versionCode: Int, val downloadUrl: String)
 private const val GITHUB_LATEST_APK_URL = "https://github.com/Doms29/FinanzePersonali/releases/latest/download/androidApp-release.apk"
 private const val GITHUB_RELEASES_PAGE = "https://github.com/Doms29/FinanzePersonali/releases/latest"
-private fun convertAmount(amount: Double, currency: String, target: String, quote: FxQuote?): Double? {
+internal fun convertAmount(amount: Double, currency: String, target: String, quote: FxQuote?): Double? {
     if (amount == 0.0) return 0.0
     val source = if (currency == "USD") "USD" else "EUR"
     val destination = if (target == "USD") "USD" else "EUR"
@@ -90,7 +90,7 @@ private fun convertAmount(amount: Double, currency: String, target: String, quot
     val rate = quote?.eurToUsd ?: return null
     return if (source == "EUR") amount * rate else amount / rate
 }
-private fun currencyForAccount(data: FinanceData, accountId: String?, fallback: String = "EUR"): String = data.accounts.firstOrNull { it.s("id") == accountId }?.s("currency", fallback) ?: fallback
+internal fun currencyForAccount(data: FinanceData, accountId: String?, fallback: String = "EUR"): String = data.accounts.firstOrNull { it.s("id") == accountId }?.s("currency", fallback) ?: fallback
 private suspend fun fetchFxQuote(): FxQuote = withContext(Dispatchers.IO) {
     val request = Request.Builder().url("https://api.frankfurter.dev/v2/rates?base=EUR&quotes=USD").build()
     OkHttpClient().newCall(request).execute().use { response ->
@@ -148,9 +148,9 @@ private suspend fun downloadUpdateApk(context: Context, update: AppUpdate): Uri 
         error("Download APK non riuscito.")
     }
 }
-private fun JsonObject.s(key: String, fallback: String = "") = get(key)?.takeUnless { it.isJsonNull }?.asString ?: fallback
-private fun JsonObject.d(key: String, fallback: Double = 0.0) = get(key)?.takeUnless { it.isJsonNull }?.asDouble ?: fallback
-private fun JsonObject.b(key: String, fallback: Boolean = false) = get(key)?.takeUnless { it.isJsonNull }?.asBoolean ?: fallback
+internal fun JsonObject.s(key: String, fallback: String = "") = get(key)?.takeUnless { it.isJsonNull }?.asString ?: fallback
+internal fun JsonObject.d(key: String, fallback: Double = 0.0) = get(key)?.takeUnless { it.isJsonNull }?.asDouble ?: fallback
+internal fun JsonObject.b(key: String, fallback: Boolean = false) = get(key)?.takeUnless { it.isJsonNull }?.asBoolean ?: fallback
 private fun json(vararg entries: Pair<String, Any?>) = JsonObject().apply { entries.forEach { (k, v) -> if (v == null) add(k, null) else when (v) { is Number -> addProperty(k, v); is Boolean -> addProperty(k, v); else -> addProperty(k, v.toString()) } } }
 
 // FragmentActivity (sottoclasse di ComponentActivity) è richiesta da BiometricPrompt.
@@ -158,6 +158,9 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Mantiene attivo il controllo serale delle notifiche (se l'utente le ha abilitate).
+        FinanceNotifications.ensureChannel(this)
+        FinanceNotifications.schedule(this, replace = false)
         val repo = SupabaseRepository(this)
         setContent { FinanceApp(repo) }
     }
@@ -440,6 +443,56 @@ private fun LockScreen(message: String, onUnlock: () -> Unit, onUsePassword: () 
 }
 
 @Composable
+private fun NotificationSettingsCard() {
+    val context = LocalContext.current
+    val settings = remember { NotificationSettings(context) }
+    var due by remember { mutableStateOf(settings.due) }
+    var negative by remember { mutableStateOf(settings.negativeBalance) }
+    var budget by remember { mutableStateOf(settings.budgets) }
+    var message by remember { mutableStateOf("") }
+    var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) { pending?.invoke(); message = "" }
+        else message = "Permesso negato: abilita le notifiche di Finanze Personali nelle impostazioni del telefono."
+        pending = null
+    }
+    fun change(enabling: Boolean, apply: () -> Unit) {
+        val commit = { apply(); FinanceNotifications.schedule(context, replace = true) }
+        if (enabling && !FinanceNotifications.hasPermission(context)) {
+            if (Build.VERSION.SDK_INT >= 33) { pending = commit; permissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
+            else message = "Le notifiche di questa app sono disattivate nelle impostazioni del telefono."
+            return
+        }
+        commit(); message = ""
+    }
+    @Composable fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) { Text(title, fontWeight = FontWeight.Medium); Text(subtitle, color = Muted, fontSize = 12.sp) }
+            Switch(checked = checked, onCheckedChange = onChange, colors = SwitchDefaults.colors(checkedThumbColor = AccentForeground, checkedTrackColor = Mint))
+        }
+    }
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(Icons.Default.NotificationsActive, null, tint = Mint)
+                Column(Modifier.weight(1f)) { Text("Notifiche", fontSize = 16.sp, fontWeight = FontWeight.SemiBold); Text("Controllo ogni sera verso le 18:30", color = Muted, fontSize = 12.sp) }
+            }
+            SwitchRow("Scadenze di domani", "Promemoria la sera prima di ogni scadenza", due) { v -> change(v) { settings.due = v; due = v } }
+            SwitchRow("Saldo sotto zero", "Se il saldo previsto a fine mese è negativo", negative) { v -> change(v) { settings.negativeBalance = v; negative = v } }
+            SwitchRow("Budget", "All’80% e quando superi il limite", budget) { v -> change(v) { settings.budgets = v; budget = v } }
+            if (message.isNotBlank()) Text(message, color = Color(0xFFFFA0A5), fontSize = 12.sp)
+            if (due || negative || budget) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick = {
+                    if (FinanceNotifications.hasPermission(context)) { FinanceNotifications.sendTest(context); message = "" }
+                    else message = "Le notifiche non sono consentite: abilitale nelle impostazioni del telefono."
+                }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.NotificationsActive, null); Spacer(Modifier.width(8.dp)); Text("Invia notifica di prova", maxLines = 1) }
+                TextButton(onClick = { FinanceNotifications.checkNow(context); message = "Controllo avviato: se c’è qualcosa da segnalare riceverai una notifica." }, modifier = Modifier.fillMaxWidth()) { Text("Controlla adesso", color = Mint) }
+            }
+        }
+    }
+}
+
+@Composable
 private fun BiometricSettingCard(enabled: Boolean, onChange: (Boolean) -> Unit) {
     val context = LocalContext.current
     val availability = remember { BiometricLock.availability(context) }
@@ -456,11 +509,11 @@ private fun BiometricSettingCard(enabled: Boolean, onChange: (Boolean) -> Unit) 
     }
 }
 
-private data class Allowance(val balance: Double?, val available: Double?, val payday: String?, val reserved: Double?)
-private data class Due(val date: LocalDate, val amount: Double, val currency: String, val income: Boolean, val recurringId: String? = null)
+internal data class Allowance(val balance: Double?, val available: Double?, val payday: String?, val reserved: Double?, val dues: List<Due> = emptyList())
+internal data class Due(val date: LocalDate, val amount: Double, val currency: String, val income: Boolean, val recurringId: String? = null, val description: String = "")
 private data class DeleteTarget(val table: String, val item: JsonObject)
 
-private fun calculateAllowance(data: FinanceData, displayCurrency: String, quote: FxQuote?): Allowance {
+internal fun calculateAllowance(data: FinanceData, displayCurrency: String, quote: FxQuote?): Allowance {
     val today = LocalDate.now()
     val balances = data.accounts.associate { account ->
         val id = account.s("id")
@@ -480,7 +533,7 @@ private fun calculateAllowance(data: FinanceData, displayCurrency: String, quote
     val due = mutableListOf<Due>()
     data.transactions.forEach { tx ->
         val date = runCatching { LocalDate.parse(tx.s("occurred_on")) }.getOrNull() ?: return@forEach
-        if (date > today && tx.s("type") != "transfer") due += Due(date, tx.d("amount"), currencyForAccount(data, tx.s("account_id").ifBlank { null }, tx.s("currency", "EUR")), tx.s("type") == "income", tx.s("recurring_rule_id").ifBlank { null })
+        if (date > today && tx.s("type") != "transfer") due += Due(date, tx.d("amount"), currencyForAccount(data, tx.s("account_id").ifBlank { null }, tx.s("currency", "EUR")), tx.s("type") == "income", tx.s("recurring_rule_id").ifBlank { null }, tx.s("description"))
     }
     data.recurring.filter { it.b("active") && it.s("type") != "transfer" }.forEach { rule ->
         var date = runCatching { LocalDate.parse(rule.s("next_due")) }.getOrNull() ?: return@forEach
@@ -489,14 +542,14 @@ private fun calculateAllowance(data: FinanceData, displayCurrency: String, quote
             val end = rule.s("end_date")
             if (end.isNotBlank() && date.isAfter(LocalDate.parse(end))) return@repeat
             val exists = data.transactions.any { it.s("recurring_rule_id") == rule.s("id") && it.s("occurred_on") == date.toString() }
-            if (date > today && !exists) due += Due(date, rule.d("amount"), currencyForAccount(data, rule.s("account_id").ifBlank { null }, rule.s("currency", "EUR")), rule.s("type") == "income", rule.s("id"))
+            if (date > today && !exists) due += Due(date, rule.d("amount"), currencyForAccount(data, rule.s("account_id").ifBlank { null }, rule.s("currency", "EUR")), rule.s("type") == "income", rule.s("id"), rule.s("description"))
             date = nextRecurringDate(date, rule.s("frequency"), rule.s("day_of_month").toIntOrNull(), rule.s("interval_count").toDoubleOrNull()?.toInt())
         }
     }
     val payday = due.filter { it.income }.minByOrNull { it.date }
     val reservedParts = payday?.let { next -> due.filter { item -> !item.income && item.date <= next.date }.map { item -> convertAmount(item.amount, item.currency, displayCurrency, quote) } }.orEmpty()
     val reserved = if (reservedParts.any { it == null }) null else reservedParts.filterNotNull().sum()
-    return Allowance(balance, if (balance == null || reserved == null || payday == null) null else balance - reserved, payday?.date?.toString(), reserved)
+    return Allowance(balance, if (balance == null || reserved == null || payday == null) null else balance - reserved, payday?.date?.toString(), reserved, due.sortedBy { it.date })
 }
 
 @Composable
@@ -645,6 +698,7 @@ private fun Dashboard(data: FinanceData, allowance: Allowance, displayCurrency: 
         LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { AppUpdateCenter() }
             item { BiometricSettingCard(biometricEnabled, onBiometricChange) }
+            item { NotificationSettingsCard() }
             item { Card(onClick = { showAccentDialog = true }, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) { Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { Icon(Icons.Default.Palette, null, tint = Mint); Column(Modifier.weight(1f)) { Text("Colore d’accento", fontSize = 16.sp, fontWeight = FontWeight.SemiBold); Text("Personalizza pulsanti e dettagli", color = Muted, fontSize = 12.sp) }; Box(Modifier.size(25.dp).background(Mint, RoundedCornerShape(50))) } } }
             items(pages) { label -> Card(onClick = { onPage(label) }, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) { Row(Modifier.fillMaxWidth().padding(18.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text(label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold); Icon(Icons.Default.ChevronRight, null, tint = Mint) } } }
         }
@@ -794,7 +848,7 @@ private fun Dashboard(data: FinanceData, allowance: Allowance, displayCurrency: 
 
 @Composable private fun EmptyState(title: String, detail: String, modifier: Modifier) { Column(modifier.fillMaxSize().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) { Icon(Icons.Default.Inbox, null, tint = Muted, modifier = Modifier.size(40.dp)); Spacer(Modifier.height(12.dp)); Text(title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold); Spacer(Modifier.height(6.dp)); Text(detail, color = Muted) } }
 @Composable private fun NoticeCard(text: String, isError: Boolean, dismiss: () -> Unit) { Surface(color = if (isError) Color(0xFF4A202A) else Color(0xFF1E382E), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) { Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text(text, color = if (isError) Color(0xFFFFA0A5) else Mint, modifier = Modifier.weight(1f), fontSize = 13.sp); IconButton(onClick = dismiss, modifier = Modifier.size(28.dp)) { Icon(Icons.Default.Close, "Chiudi", tint = Muted) } } } }
-private fun budgetLinesFor(data: FinanceData, month: String, quote: FxQuote?): List<BudgetLine> = calculateBudgetProgress(
+internal fun budgetLinesFor(data: FinanceData, month: String, quote: FxQuote?): List<BudgetLine> = calculateBudgetProgress(
     data.budgets.map { BudgetInput(it.s("id"), it.s("category_id"), it.d("amount"), it.s("currency", "EUR")) },
     data.categories.associate { it.s("id") to it.s("name") },
     data.transactions.map { BudgetTx(it.s("type"), it.d("amount"), currencyForAccount(data, it.s("account_id").ifBlank { null }, it.s("currency", "EUR")), it.s("occurred_on"), it.s("category_id").ifBlank { null }, it.s("category").ifBlank { null }) },
