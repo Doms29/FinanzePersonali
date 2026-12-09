@@ -1,0 +1,1 @@
+- Nuovo pulsante "Changelog" in Altro → Aggiornamenti app: per ogni versione vedi le novità introdotte, anche prima di installare un aggiornamento.

@@ -17,6 +17,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -96,6 +97,8 @@ internal suspend fun downloadUpdateApk(context: Context, update: AppUpdate): Uri
     var downloading by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var pendingInstallUri by remember { mutableStateOf<Uri?>(null) }
+    var showChangelog by remember { mutableStateOf(false) }
+    if (showChangelog) ChangelogDialog(onDismiss = { showChangelog = false })
 
     fun openInstaller(uri: Uri) {
         val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
@@ -178,10 +181,56 @@ internal suspend fun downloadUpdateApk(context: Context, update: AppUpdate): Uri
                     Spacer(Modifier.width(8.dp))
                     Text(if (checked) "Ricontrolla" else "Controlla", maxLines = 1)
                 }
+                OutlinedButton(onClick = { showChangelog = true }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.History, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Changelog", maxLines = 1)
+                }
             }
             TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GITHUB_RELEASES_PAGE))) }) {
                 Text("Apri pagina release", color = Muted, fontSize = 12.sp)
             }
         }
     }
+}
+
+/** Elenco delle versioni con le novità di ciascuna (note delle release GitHub). */
+@Composable private fun ChangelogDialog(onDismiss: () -> Unit) {
+    var notes by remember { mutableStateOf<List<ReleaseNote>?>(null) }
+    var failure by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        runCatching { fetchReleaseNotes() }
+            .onSuccess { notes = it }
+            .onFailure { failure = it.message ?: "Changelog non disponibile. Controlla la connessione e riprova." }
+    }
+    AlertDialog(onDismissRequest = onDismiss, containerColor = Panel,
+        title = { Text("Changelog", fontWeight = FontWeight.Bold) },
+        text = {
+            when {
+                failure.isNotEmpty() -> Text(failure, color = Muted)
+                notes == null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(18.dp), color = Mint, strokeWidth = 2.dp)
+                    Spacer(Modifier.width(10.dp)); Text("Carico le novità…", color = Muted)
+                }
+                notes!!.isEmpty() -> Text("Nessuna versione pubblicata.", color = Muted)
+                else -> androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 480.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    items(notes!!.size) { index ->
+                        val note = notes!![index]
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Versione ${note.versionName}", fontWeight = FontWeight.SemiBold)
+                                Spacer(Modifier.width(8.dp))
+                                when {
+                                    note.versionCode == BuildConfig.VERSION_CODE -> Text("INSTALLATA", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                    note.versionCode > BuildConfig.VERSION_CODE -> Text("NUOVA", color = Color(0xFFF5B453), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            Text(note.date, color = Muted, fontSize = 12.sp)
+                            note.items.forEach { item -> Text("• $item", fontSize = 14.sp) }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Chiudi", color = Mint) } })
 }

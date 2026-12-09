@@ -26,6 +26,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          # Storia completa e tag: servono per capire se le note di versione sono cambiate dall'ultima release.
+          fetch-depth: 0
 
       - name: Set up Java
         uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v4.7.1
@@ -99,11 +102,21 @@ jobs:
           fi
 
           RELEASE_TAG="android-v$VERSION_NAME"
+          # Note della versione (mostrate nel Changelog dell'app): androidApp/release-notes.md se è cambiato
+          # dall'ultima release, altrimenti una nota generica.
+          NOTES_FILE="androidApp/release-notes.md"
+          NOTES_OUT="$RUNNER_TEMP/release-notes.md"
+          PREV_TAG=$(git tag -l 'android-v*' --sort=-v:refname | head -n 1)
+          if [[ -s "$NOTES_FILE" ]] && { [[ -z "$PREV_TAG" ]] || ! git diff --quiet "$PREV_TAG" HEAD -- "$NOTES_FILE"; }; then
+            cp "$NOTES_FILE" "$NOTES_OUT"
+          else
+            echo "- Correzioni e piccoli miglioramenti." > "$NOTES_OUT"
+          fi
           gh release create "$RELEASE_TAG" "$APK_PATH#FinanzePersonali.apk" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "Finanze Personali Android $VERSION_NAME" \
-            --notes "APK Android firmato. Versione $VERSION_NAME."
+            --notes-file "$NOTES_OUT"
 
           RELEASE_URL=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url --jq '.url')
           {
