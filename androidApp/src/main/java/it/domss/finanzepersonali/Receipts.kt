@@ -44,7 +44,8 @@ internal fun receiptCameraUri(context: Context): Uri {
 internal suspend fun compressReceipt(context: Context, uri: Uri): ByteArray = withContext(Dispatchers.IO) {
     val resolver = context.contentResolver
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: error("Foto non leggibile.")
+    // Con inJustDecodeBounds decodeStream restituisce sempre null: contano solo outWidth/outHeight.
+    (resolver.openInputStream(uri) ?: error("Foto non leggibile.")).use { BitmapFactory.decodeStream(it, null, bounds) }
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) error("Il file scelto non è un’immagine.")
     var sample = 1
     while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= RECEIPT_MAX_SIDE) sample *= 2
