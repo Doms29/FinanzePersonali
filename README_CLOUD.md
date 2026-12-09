@@ -95,6 +95,10 @@ Tabelle SQLite riconosciute: `accounts`, `transactions`, `recurring`, `goals`.
 
 Il database fornito in questa conversazione è stato analizzato in sola lettura: 2 conti, 4 movimenti, 4 ricorrenze e 0 obiettivi. I due file caricati avevano lo stesso SHA-256.
 
+## Password compromesse
+- Il sito controlla in registrazione e nel cambio password se la password compare tra quelle rubate (`src/lib/pwnedPassword.ts`, servizio Have I Been Pwned con k-anonimato: parte solo l'inizio dell'impronta SHA-1). Se il servizio non risponde, non blocca.
+- **L'avviso Supabase "Leaked Password Protection Disabled" è atteso e va ignorato:** quella protezione esiste solo nel piano Pro e il progetto è sul piano Free. Non va più consigliato di attivarla.
+
 ## Sicurezza e deploy
 - Non committare file `.env`, `.db`, `.sqlite` o backup.
 - Non mettere mai la service role key nel frontend.

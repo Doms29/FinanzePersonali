@@ -13,6 +13,7 @@ import {
   passkeyErrorMessage,
 } from '../lib/passkeys'
 import { errorMessage } from '../lib/errorMessage'
+import { PWNED_PASSWORD_MESSAGE, passwordLeakCount } from '../lib/pwnedPassword'
 import { supabase } from '../lib/supabase'
 import { useEffect, useMemo, useState } from 'react'
 
@@ -70,6 +71,10 @@ export function useAuth(messages: Messages, tab: Tab) {
     setAuthMessage('')
     try {
       if (authMode === 'signup') {
+        if (((await passwordLeakCount(password)) ?? 0) > 0) {
+          setError(PWNED_PASSWORD_MESSAGE)
+          return
+        }
         const { data, error } = await supabase.auth.signUp({
           email: email.trim(),
           password,
@@ -113,6 +118,11 @@ export function useAuth(messages: Messages, tab: Tab) {
     }
     setBusy(true)
     setError('')
+    if (((await passwordLeakCount(password)) ?? 0) > 0) {
+      setError(PWNED_PASSWORD_MESSAGE)
+      setBusy(false)
+      return
+    }
     const { error } = await supabase.auth.updateUser({ password })
     if (error) setError(error.message)
     else {
