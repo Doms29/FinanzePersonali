@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - cloud-migration
-      - codex/spendable-before-salary
     paths:
       - 'androidApp/**'
       - 'build.gradle.kts'
