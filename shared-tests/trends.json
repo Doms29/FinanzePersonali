@@ -1,0 +1,38 @@
+{
+  "description": "Serie dei grafici del Report: saldo a fine mese, entrate/uscite per mese, uscite per categoria contro il mese precedente.",
+  "cases": [
+    {
+      "name": "dodici mesi con giroconti, fine mese e categorie raggruppate",
+      "opening": 1000,
+      "endMonth": "2026-03",
+      "count": 3,
+      "maxCategories": 2,
+      "transactions": [
+        { "type": "expense", "amount": 100, "occurred_on": "2025-12-20", "category": "Spesa" },
+        { "type": "income", "amount": 500, "occurred_on": "2026-01-31", "category": "Stipendio" },
+        { "type": "expense", "amount": 200, "occurred_on": "2026-02-01", "category": "Spesa" },
+        { "type": "transfer", "amount": 999, "occurred_on": "2026-02-15", "category": null },
+        { "type": "expense", "amount": 80, "occurred_on": "2026-02-02", "category": " Svago " },
+        { "type": "expense", "amount": 20, "occurred_on": "2026-02-03", "category": null },
+        { "type": "expense", "amount": 300, "occurred_on": "2026-03-01", "category": "Spesa" },
+        { "type": "expense", "amount": 50, "occurred_on": "2026-03-02", "category": "Svago" },
+        { "type": "expense", "amount": 10, "occurred_on": "2026-03-05", "category": "A" },
+        { "type": "expense", "amount": 5, "occurred_on": "2026-03-06", "category": "B" }
+      ],
+      "expected": {
+        "months": ["2026-01", "2026-02", "2026-03"],
+        "balances": [1400, 1100, 735],
+        "totals": [
+          { "month": "2026-01", "income": 500, "expense": 0 },
+          { "month": "2026-02", "income": 0, "expense": 300 },
+          { "month": "2026-03", "income": 0, "expense": 365 }
+        ],
+        "categories": [
+          { "category": "Spesa", "current": 300, "previous": 200 },
+          { "category": "Svago", "current": 50, "previous": 80 },
+          { "category": "Altre categorie", "current": 15, "previous": 20 }
+        ]
+      }
+    }
+  ]
+}

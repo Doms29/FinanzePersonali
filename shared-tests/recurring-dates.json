@@ -1,0 +1,14 @@
+{
+  "description": "Prossima data di una ricorrenza: from + intervallo, sul giorno del mese richiesto (limitato a fine mese).",
+  "cases": [
+    { "name": "mensile ogni 2 mesi", "from": "2026-01-15", "frequency": "monthly", "day": 15, "interval": 2, "expected": "2026-03-15" },
+    { "name": "31 gennaio diventa 28 febbraio", "from": "2026-01-31", "frequency": "monthly", "day": 31, "interval": 1, "expected": "2026-02-28" },
+    { "name": "torna al 31 dopo febbraio", "from": "2026-02-28", "frequency": "monthly", "day": 31, "interval": 1, "expected": "2026-03-31" },
+    { "name": "ogni 3 mesi attraverso l'anno", "from": "2026-11-05", "frequency": "monthly", "day": 5, "interval": 3, "expected": "2027-02-05" },
+    { "name": "intervallo mancante vale 1", "from": "2026-01-10", "frequency": "monthly", "day": 10, "interval": null, "expected": "2026-02-10" },
+    { "name": "settimanale ogni 2 settimane", "from": "2026-01-01", "frequency": "weekly", "day": 1, "interval": 2, "expected": "2026-01-15" },
+    { "name": "settimanale a cavallo d'anno", "from": "2027-12-31", "frequency": "weekly", "day": 31, "interval": 1, "expected": "2028-01-07" },
+    { "name": "annuale dal 29 febbraio", "from": "2028-02-29", "frequency": "yearly", "day": 29, "interval": 1, "expected": "2029-02-28" },
+    { "name": "annuale ogni 2 anni", "from": "2026-06-01", "frequency": "yearly", "day": 1, "interval": 2, "expected": "2028-06-01" }
+  ]
+}

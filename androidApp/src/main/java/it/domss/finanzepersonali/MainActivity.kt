@@ -559,8 +559,7 @@ internal data class Allowance(val balance: Double?, val available: Double?, val 
 internal data class Due(val date: LocalDate, val amount: Double, val currency: String, val income: Boolean, val recurringId: String? = null, val description: String = "")
 private data class DeleteTarget(val table: String, val item: JsonObject)
 
-internal fun calculateAllowance(data: FinanceData, displayCurrency: String, quote: FxQuote?): Allowance {
-    val today = LocalDate.now()
+internal fun calculateAllowance(data: FinanceData, displayCurrency: String, quote: FxQuote?, today: LocalDate = LocalDate.now()): Allowance {
     val balances = data.accounts.associate { account ->
         val id = account.s("id")
         id to (account.d("opening_balance") + data.transactions.filter { it.s("occurred_on") <= today.toString() }.sumOf { tx -> when {

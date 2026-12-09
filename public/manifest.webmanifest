@@ -1,5 +1,7 @@
 {
+  "id": "/",
   "name": "Finanze Personali",
+  "lang": "it",
   "short_name": "Finanze",
   "description": "Il tuo bilancio personale, su tutti i dispositivi",
   "start_url": "/",

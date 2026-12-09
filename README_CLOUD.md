@@ -25,6 +25,13 @@ Stato del progetto configurato: `0001_initial_schema.sql` è già stata eseguita
 - Registrazione e accesso tramite email e password con Supabase Auth; conferma email al primo accesso.
 - Accesso biometrico con passkey (Face ID su iPhone, impronta o volto su Android, Touch ID, Windows Hello): si attiva da **Impostazioni → Accesso biometrico** dopo aver effettuato l'accesso con email e password; nella stessa pagina si vedono e si rimuovono i dispositivi abilitati.
 
+## Piattaforme (strada A)
+- **Telefono Android:** app nativa Kotlin/Compose (`androidApp/`), pubblicata come APK firmato a ogni modifica.
+- **Computer (Windows/macOS):** il sito installato come app da Chrome o Edge (PWA: finestra propria, icona nella barra, aggiornamenti automatici). Sul computer il sito mostra una scheda "Installa sul computer".
+- **iPhone:** il sito aggiunto alla schermata Home da Safari.
+- I calcoli presenti in entrambe le app (date ricorrenti, budget, grafici, "Puoi spendere") sono verificati con gli stessi casi di prova in `shared-tests/`: vedi `shared-tests/README.md`. La generazione delle ricorrenze avviene invece sul server.
+- Gli altri calcoli restano nei client perché dipendono dal cambio EUR/USD scaricato da ciascun client; spostarli sul server richiederebbe anche il cambio lato server.
+
 ## Ricorrenze generate dal server
 - La funzione SQL `public.generate_due_recurring()` (migrazione `20261209160000_server_recurring_generation.sql`) crea i movimenti ricorrenti in scadenza e aggiorna `next_due`: è l'unica logica, usata dal sito, dall'app Android e dal job `pg_cron` `generate-due-recurring` (ogni ora, minuto 5, fuso Europe/Rome).
 - Chiamata da un utente lavora solo sui suoi dati (`SECURITY INVOKER` + RLS); chiamata dal job elabora tutti gli utenti. Massimo 36 movimenti per regola a chiamata; l'indice `transactions_recurring_once_uidx` impedisce i doppioni.

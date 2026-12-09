@@ -1,0 +1,71 @@
+{
+  "description": "Avanzamento dei budget nel mese: uscite della categoria (anche storiche per nome), convertite nella valuta del budget.",
+  "cases": [
+    {
+      "name": "somma solo le uscite della categoria nel mese",
+      "month": "2026-12",
+      "eurToUsd": null,
+      "categories": [{ "id": "spesa", "name": "Spesa" }, { "id": "svago", "name": "Svago" }],
+      "budgets": [{ "id": "b1", "category_id": "spesa", "amount": 300, "currency": "EUR" }],
+      "transactions": [
+        { "type": "expense", "amount": 100, "currency": "EUR", "occurred_on": "2026-12-05", "category_id": "spesa", "category": "Spesa" },
+        { "type": "expense", "amount": 50, "currency": "EUR", "occurred_on": "2026-12-20", "category_id": "spesa", "category": "Spesa" },
+        { "type": "expense", "amount": 999, "currency": "EUR", "occurred_on": "2026-11-30", "category_id": "spesa", "category": "Spesa" },
+        { "type": "expense", "amount": 999, "currency": "EUR", "occurred_on": "2026-12-05", "category_id": "svago", "category": "Svago" },
+        { "type": "income", "amount": 999, "currency": "EUR", "occurred_on": "2026-12-05", "category_id": "spesa", "category": "Spesa" },
+        { "type": "expense", "amount": 30, "currency": "EUR", "occurred_on": "2026-12-06", "category_id": null, "category": " spesa " }
+      ],
+      "expected": [{ "id": "b1", "categoryName": "Spesa", "spent": 180, "remaining": 120, "ratio": 0.6, "status": "ok" }]
+    },
+    {
+      "name": "soglie: oltre il limite prima, poi in esaurimento",
+      "month": "2026-12",
+      "eurToUsd": null,
+      "categories": [{ "id": "spesa", "name": "Spesa" }, { "id": "svago", "name": "Svago" }],
+      "budgets": [
+        { "id": "warn", "category_id": "spesa", "amount": 100, "currency": "EUR" },
+        { "id": "over", "category_id": "svago", "amount": 50, "currency": "EUR" }
+      ],
+      "transactions": [
+        { "type": "expense", "amount": 80, "currency": "EUR", "occurred_on": "2026-12-05", "category_id": "spesa", "category": "Spesa" },
+        { "type": "expense", "amount": 60, "currency": "EUR", "occurred_on": "2026-12-05", "category_id": "svago", "category": "Svago" }
+      ],
+      "expected": [
+        { "id": "over", "categoryName": "Svago", "spent": 60, "remaining": -10, "ratio": 1.2, "status": "over" },
+        { "id": "warn", "categoryName": "Spesa", "spent": 80, "remaining": 20, "ratio": 0.8, "status": "warning" }
+      ]
+    },
+    {
+      "name": "converte le altre valute",
+      "month": "2026-12",
+      "eurToUsd": 1.1,
+      "categories": [{ "id": "spesa", "name": "Spesa" }],
+      "budgets": [{ "id": "b1", "category_id": "spesa", "amount": 100, "currency": "EUR" }],
+      "transactions": [
+        { "type": "expense", "amount": 50, "currency": "EUR", "occurred_on": "2026-12-05", "category_id": "spesa", "category": "Spesa" },
+        { "type": "expense", "amount": 55, "currency": "USD", "occurred_on": "2026-12-06", "category_id": "spesa", "category": "Spesa" }
+      ],
+      "expected": [{ "id": "b1", "categoryName": "Spesa", "spent": 100, "remaining": 0, "ratio": 1, "status": "warning" }]
+    },
+    {
+      "name": "senza cambio il riepilogo è sospeso",
+      "month": "2026-12",
+      "eurToUsd": null,
+      "categories": [{ "id": "spesa", "name": "Spesa" }],
+      "budgets": [{ "id": "b1", "category_id": "spesa", "amount": 100, "currency": "EUR" }],
+      "transactions": [
+        { "type": "expense", "amount": 55, "currency": "USD", "occurred_on": "2026-12-06", "category_id": "spesa", "category": "Spesa" }
+      ],
+      "expected": [{ "id": "b1", "categoryName": "Spesa", "spent": null, "remaining": null, "ratio": null, "status": "ok" }]
+    },
+    {
+      "name": "categoria eliminata",
+      "month": "2026-12",
+      "eurToUsd": null,
+      "categories": [],
+      "budgets": [{ "id": "b1", "category_id": "gone", "amount": 10, "currency": "EUR" }],
+      "transactions": [],
+      "expected": [{ "id": "b1", "categoryName": "Categoria eliminata", "spent": 0, "remaining": 10, "ratio": 0, "status": "ok" }]
+    }
+  ]
+}

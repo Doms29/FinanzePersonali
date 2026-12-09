@@ -1,0 +1,35 @@
+{
+  "description": "\"Puoi spendere\": saldo di oggi meno le uscite previste fino al prossimo stipendio (incluso il giorno dello stipendio).",
+  "cases": [
+    {
+      "name": "riserva le uscite fino allo stipendio, salta doppioni, inattive e giroconti",
+      "today": "2026-12-09",
+      "accounts": [{ "id": "a1", "opening_balance": 1000, "currency": "EUR" }],
+      "transactions": [
+        { "id": "t1", "description": "Spesa passata", "amount": 200, "type": "expense", "occurred_on": "2026-12-01", "account_id": "a1", "to_account_id": null, "currency": "EUR", "recurring_rule_id": null },
+        { "id": "t2", "description": "Visita futura", "amount": 50, "type": "expense", "occurred_on": "2026-12-20", "account_id": "a1", "to_account_id": null, "currency": "EUR", "recurring_rule_id": null },
+        { "id": "t3", "description": "Netflix già generato", "amount": 13, "type": "expense", "occurred_on": "2026-12-15", "account_id": "a1", "to_account_id": null, "currency": "EUR", "recurring_rule_id": "netflix" },
+        { "id": "t4", "description": "Giroconto futuro", "amount": 400, "type": "transfer", "occurred_on": "2026-12-18", "account_id": "a1", "to_account_id": "a1", "currency": "EUR", "recurring_rule_id": null }
+      ],
+      "recurring": [
+        { "id": "salary", "description": "Stipendio", "amount": 1500, "type": "income", "category": null, "account_id": "a1", "currency": "EUR", "frequency": "monthly", "interval_count": 1, "next_due": "2026-12-27", "day_of_month": 27, "active": true, "end_date": null },
+        { "id": "rent", "description": "Affitto", "amount": 700, "type": "expense", "category": null, "account_id": "a1", "currency": "EUR", "frequency": "monthly", "interval_count": 1, "next_due": "2027-01-05", "day_of_month": 5, "active": true, "end_date": null },
+        { "id": "netflix", "description": "Netflix", "amount": 13, "type": "expense", "category": null, "account_id": "a1", "currency": "EUR", "frequency": "monthly", "interval_count": 1, "next_due": "2026-12-15", "day_of_month": 15, "active": true, "end_date": null },
+        { "id": "paused", "description": "Sospesa", "amount": 999, "type": "expense", "category": null, "account_id": "a1", "currency": "EUR", "frequency": "monthly", "interval_count": 1, "next_due": "2026-12-10", "day_of_month": 10, "active": false, "end_date": null },
+        { "id": "bimonthly", "description": "Bolletta", "amount": 100, "type": "expense", "category": null, "account_id": "a1", "currency": "EUR", "frequency": "monthly", "interval_count": 2, "next_due": "2026-12-12", "day_of_month": 12, "active": true, "end_date": null },
+        { "id": "payday-expense", "description": "Addebito il giorno dello stipendio", "amount": 7, "type": "expense", "category": null, "account_id": "a1", "currency": "EUR", "frequency": "monthly", "interval_count": 1, "next_due": "2026-12-27", "day_of_month": 27, "active": true, "end_date": null }
+      ],
+      "expected": { "balance": 800, "amount": 630, "nextIncomeDate": "2026-12-27", "reserved": 170 }
+    },
+    {
+      "name": "senza entrate previste non c'è stima",
+      "today": "2026-12-09",
+      "accounts": [{ "id": "a1", "opening_balance": 300, "currency": "EUR" }],
+      "transactions": [],
+      "recurring": [
+        { "id": "rent", "description": "Affitto", "amount": 700, "type": "expense", "category": null, "account_id": "a1", "currency": "EUR", "frequency": "monthly", "interval_count": 1, "next_due": "2026-12-15", "day_of_month": 15, "active": true, "end_date": null }
+      ],
+      "expected": { "balance": 300, "amount": null, "nextIncomeDate": null, "reserved": null }
+    }
+  ]
+}

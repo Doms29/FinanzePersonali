@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react'
-import { Download, Share2, Smartphone, X } from 'lucide-react'
+import { Download, Monitor, Share2, Smartphone, X } from 'lucide-react'
 
 type InstallPrompt = Event & {
   prompt: () => Promise<void>
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>
 }
 
-type InstallPlatform = 'ios' | 'android' | null
+type InstallPlatform = 'ios' | 'android' | 'desktop' | null
 const APK_DOWNLOAD_URL = 'https://github.com/Doms29/FinanzePersonali/releases/latest/download/androidApp-release.apk'
+const DESKTOP_DISMISS_KEY = 'finanze-personali-desktop-install-dismissed'
 
 export function InstallCard() {
   const [platform, setPlatform] = useState<InstallPlatform>(null)
@@ -23,8 +24,9 @@ export function InstallCard() {
     const standalone = window.matchMedia('(display-mode: standalone)').matches
       || (navigator as Navigator & { standalone?: boolean }).standalone === true
 
-    setPlatform(isIos ? 'ios' : isAndroid ? 'android' : null)
+    setPlatform(isIos ? 'ios' : isAndroid ? 'android' : 'desktop')
     setInstalled(standalone)
+    if (!isIos && !isAndroid) setDismissed(localStorage.getItem(DESKTOP_DISMISS_KEY) === '1')
 
     const onBeforeInstall = (event: Event) => {
       event.preventDefault()
@@ -53,6 +55,24 @@ export function InstallCard() {
   }
 
   if (!platform || (platform === 'ios' && (installed || dismissed))) return null
+
+  if (platform === 'desktop') {
+    if (installed || dismissed) return null
+    const dismiss = () => { localStorage.setItem(DESKTOP_DISMISS_KEY, '1'); setDismissed(true) }
+    return <section className="install-card" aria-label="Installa Finanze Personali sul computer">
+      <div className="install-card-heading">
+        <div className="install-icon"><Monitor size={19}/></div>
+        <div className="install-copy">
+          <h2>Installa Finanze Personali sul computer</h2>
+          <p>Si apre in una finestra sua, con l’icona nella barra delle applicazioni, e si aggiorna da sola.</p>
+        </div>
+        <button type="button" className="icon-btn install-dismiss" onClick={dismiss} aria-label="Nascondi suggerimento installazione"><X size={15}/></button>
+      </div>
+      {installPrompt
+        ? <button type="button" className="primary install-action" onClick={() => void installWebApp()}><Monitor size={16}/> Installa sul computer</button>
+        : <p className="install-instructions"><Download size={16}/> In Chrome o Edge clicca l’icona <b>Installa</b> a destra nella barra degli indirizzi, oppure nel menu <b>⋮</b> scegli <b>Installa Finanze Personali</b>.</p>}
+    </section>
+  }
 
   return <section className="install-card" aria-label="Installa Finanze Personali">
     <div className="install-card-heading">
