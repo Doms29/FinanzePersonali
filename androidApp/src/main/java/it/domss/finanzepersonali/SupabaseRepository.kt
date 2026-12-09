@@ -28,6 +28,7 @@ data class FinanceData(
     val recurring: List<JsonObject> = emptyList(),
     val goals: List<JsonObject> = emptyList(),
     val categories: List<JsonObject> = emptyList(),
+    val budgets: List<JsonObject> = emptyList(),
 )
 
 class SupabaseRepository(context: Context) {
@@ -123,6 +124,7 @@ class SupabaseRepository(context: Context) {
         val recurring = table("recurring_rules", "select=*&order=next_due.asc")
         val goals = table("savings_goals", "select=*&order=created_at.desc")
         val categories = table("categories", "select=*&order=name.asc")
+        val budgets = table("budgets", "select=id,category_id,amount,currency&order=created_at.asc")
         val transactions = mutableListOf<JsonObject>()
         var offset = 0
         while (true) {
@@ -131,7 +133,7 @@ class SupabaseRepository(context: Context) {
             if (page.size < 1000) break
             offset += page.size
         }
-        return FinanceData(accounts, transactions, recurring, goals, categories)
+        return FinanceData(accounts, transactions, recurring, goals, categories, budgets)
     }
 
     /**

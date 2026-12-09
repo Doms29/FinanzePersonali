@@ -36,3 +36,10 @@
 /* Accesso biometrico (passkey) */
 .auth-divider{display:flex;align-items:center;gap:10px;margin:16px 0 0;color:#6f7f96;font-size:11px;text-transform:uppercase;letter-spacing:.08em}.auth-divider::before,.auth-divider::after{content:'';flex:1;height:1px;background:#29384d}
 .setup-card .passkey-login{margin-top:12px}
+
+/* Budget per categoria */
+.budget-panel{margin-top:14px}.budget-manage{margin-top:16px}.budget-note{font-size:12px;line-height:1.5;margin:4px 0 0}
+.budget-list{display:grid;gap:14px}.budget-row{display:grid;gap:7px}.budget-row small{color:#9eabc0;font-size:11px}
+.budget-head{display:flex;align-items:center;gap:10px;min-width:0}.budget-head b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#e8edf5}.budget-head span{color:#b8c5d8;font-size:12px;white-space:nowrap}.budget-head .row-actions{margin-left:2px}
+.budget-progress.warning span{background:#f5b453}.budget-progress.over span{background:#ff7b82}.budget-row.warning small{color:#f5c27a}.budget-row.over small{color:#ff9aa0}
+@media(max-width:650px){.budget-head{flex-wrap:wrap}.budget-head span{order:3;width:100%}}

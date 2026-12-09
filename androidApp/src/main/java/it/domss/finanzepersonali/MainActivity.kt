@@ -307,6 +307,7 @@ private fun FinanceApp(repo: SupabaseRepository) {
                 LockScreen(lockMessage, onUnlock = { unlock() }, onUsePassword = { usePasswordInstead() })
             } else {
                 val computed = remember(data, displayCurrency, fxQuote) { calculateAllowance(data, displayCurrency, fxQuote) }
+                val budgetLines = remember(data, fxQuote) { budgetLinesFor(data, LocalDate.now().toString().take(7), fxQuote) }
                 val hasUnavailableFx = fxQuote == null && (computed.balance == null || (computed.payday != null && computed.reserved == null))
                 Scaffold(
                     containerColor = Ink,
@@ -315,12 +316,12 @@ private fun FinanceApp(repo: SupabaseRepository) {
                             NavigationBarItem(selected = page == label || (page != "Panoramica" && page != "Movimenti" && page != "Conti" && label == "Altro"), onClick = { page = label; error = "" }, icon = { Icon(icon, null) }, label = { Text(label, fontSize = 11.sp) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Mint, selectedTextColor = Mint, indicatorColor = Mint.copy(alpha = .14f), unselectedIconColor = Muted, unselectedTextColor = Muted))
                         }
                     } },
-                    floatingActionButton = { if (page in listOf("Movimenti", "Conti", "Ricorrenze", "Obiettivi", "Categorie")) FloatingActionButton(onClick = { editingRecord = null; form = page }, containerColor = Mint, contentColor = AccentForeground) { Icon(Icons.Default.Add, "Aggiungi") } }
+                    floatingActionButton = { if (page in listOf("Movimenti", "Conti", "Ricorrenze", "Obiettivi", "Categorie", "Budget")) FloatingActionButton(onClick = { editingRecord = null; form = page }, containerColor = Mint, contentColor = AccentForeground) { Icon(Icons.Default.Add, "Aggiungi") } }
                 ) { pad ->
                     Column(Modifier.fillMaxSize().padding(pad)) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 13.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (page in listOf("Ricorrenze", "Obiettivi", "Report", "Scadenze", "Categorie")) IconButton(onClick = { page = "Altro" }) { Icon(Icons.Default.ArrowBack, "Indietro", tint = Muted) }
+                                if (page in listOf("Ricorrenze", "Obiettivi", "Report", "Scadenze", "Categorie", "Budget")) IconButton(onClick = { page = "Altro" }) { Icon(Icons.Default.ArrowBack, "Indietro", tint = Muted) }
                                 Column { Text("FINANZE PERSONALI", color = Mint, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp); Text(page, fontSize = 24.sp, fontWeight = FontWeight.Bold) }
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -335,10 +336,10 @@ private fun FinanceApp(repo: SupabaseRepository) {
                         if (error.isNotBlank()) NoticeCard(error, true) { error = "" }
                         if (banner.isNotBlank()) NoticeCard(banner, false) { banner = "" }
                         when (page) {
-                            "Panoramica" -> Dashboard(data, computed, displayCurrency, hasUnavailableFx, Modifier.weight(1f), onOpen = { page = it }, onRefresh = { refresh() })
+                            "Panoramica" -> Dashboard(data, computed, displayCurrency, hasUnavailableFx, Modifier.weight(1f), onOpen = { page = it }, onRefresh = { refresh() }, budgets = budgetLines)
                             "Movimenti" -> MovementList(data, Modifier.weight(1f), onEdit = { editingRecord = it; form = "Movimenti" }, onDelete = { pendingDelete = DeleteTarget("transactions", it) })
                             "Conti" -> AccountList(data, Modifier.weight(1f), onEdit = { editingRecord = it; form = "Conti" }, onDelete = { pendingDelete = DeleteTarget("accounts", it) })
-                            else -> OtherPages(page, data, displayCurrency, fxQuote, hasUnavailableFx, Modifier.weight(1f), onPage = { page = it }, onAddSaving = { savingGoal = it; savingAmount = "" }, onEdit = { table, item -> editingRecord = item; form = when (table) { "recurring_rules" -> "Ricorrenze"; "savings_goals" -> "Obiettivi"; else -> "Categorie" } }, onDelete = { table, item -> pendingDelete = DeleteTarget(table, item) }, onAccentChange = { hex -> accentHexSetting = hex; accentPrefs.edit().putString("accent_hex", hex).apply() }, biometricEnabled = biometricEnabled, onBiometricChange = { setBiometric(it) })
+                            else -> OtherPages(page, data, displayCurrency, fxQuote, hasUnavailableFx, Modifier.weight(1f), onPage = { page = it }, onAddSaving = { savingGoal = it; savingAmount = "" }, onEdit = { table, item -> editingRecord = item; form = when (table) { "recurring_rules" -> "Ricorrenze"; "savings_goals" -> "Obiettivi"; "budgets" -> "Budget"; else -> "Categorie" } }, onDelete = { table, item -> pendingDelete = DeleteTarget(table, item) }, onAccentChange = { hex -> accentHexSetting = hex; accentPrefs.edit().putString("accent_hex", hex).apply() }, biometricEnabled = biometricEnabled, onBiometricChange = { setBiometric(it) }, budgetLines = budgetLines)
                         }
                     }
                 }
@@ -499,7 +500,7 @@ private fun calculateAllowance(data: FinanceData, displayCurrency: String, quote
 }
 
 @Composable
-private fun Dashboard(data: FinanceData, allowance: Allowance, displayCurrency: String, hasUnavailableFx: Boolean, modifier: Modifier, onOpen: (String) -> Unit, onRefresh: () -> Unit) {
+private fun Dashboard(data: FinanceData, allowance: Allowance, displayCurrency: String, hasUnavailableFx: Boolean, modifier: Modifier, onOpen: (String) -> Unit, onRefresh: () -> Unit, budgets: List<BudgetLine> = emptyList()) {
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF17362F)), shape = RoundedCornerShape(24.dp)) {
@@ -508,6 +509,15 @@ private fun Dashboard(data: FinanceData, allowance: Allowance, displayCurrency: 
                     Spacer(Modifier.height(10.dp)); Text(allowance.available?.let { money(it, displayCurrency) } ?: "—", fontSize = 38.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(8.dp)); Text(if (hasUnavailableFx) "Riepilogo sospeso: manca il cambio online per convertire tutte le valute." else if (allowance.payday != null && allowance.reserved != null) "Dopo aver riservato ${money(allowance.reserved, displayCurrency)} alle uscite, fino al prossimo stipendio del ${formatDate(allowance.payday)}." else "Aggiungi una ricorrenza di entrata per stimare quanto resta fino al prossimo stipendio.", color = Color(0xFFD4E4D9), fontSize = 14.sp)
                     Spacer(Modifier.height(14.dp)); HorizontalDivider(color = Mint.copy(alpha = .18f)); Spacer(Modifier.height(12.dp)); Text("Saldo totale: ${allowance.balance?.let { money(it, displayCurrency) } ?: "—"}", color = Color(0xFFD4E4D9), fontSize = 13.sp)
+                }
+            }
+        }
+        if (budgets.isNotEmpty()) item {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(22.dp)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text("Budget del mese", fontSize = 18.sp, fontWeight = FontWeight.SemiBold); TextButton(onClick = { onOpen("Budget") }) { Text("Gestisci", color = Mint) } }
+                    budgets.take(4).forEach { BudgetLineView(it) }
+                    if (budgets.size > 4) Text("Altri ${budgets.size - 4} budget nella pagina Budget", color = Muted, fontSize = 12.sp)
                 }
             }
         }
@@ -628,8 +638,8 @@ private fun Dashboard(data: FinanceData, allowance: Allowance, displayCurrency: 
     }
 }
 
-@Composable private fun OtherPages(page: String, data: FinanceData, displayCurrency: String, quote: FxQuote?, hasUnavailableFx: Boolean, modifier: Modifier, onPage: (String) -> Unit, onAddSaving: (JsonObject) -> Unit, onEdit: (String, JsonObject) -> Unit, onDelete: (String, JsonObject) -> Unit, onAccentChange: (String) -> Unit, biometricEnabled: Boolean, onBiometricChange: (Boolean) -> Unit) {
-    val pages = listOf("Ricorrenze", "Obiettivi", "Report", "Scadenze", "Categorie")
+@Composable private fun OtherPages(page: String, data: FinanceData, displayCurrency: String, quote: FxQuote?, hasUnavailableFx: Boolean, modifier: Modifier, onPage: (String) -> Unit, onAddSaving: (JsonObject) -> Unit, onEdit: (String, JsonObject) -> Unit, onDelete: (String, JsonObject) -> Unit, onAccentChange: (String) -> Unit, biometricEnabled: Boolean, onBiometricChange: (Boolean) -> Unit, budgetLines: List<BudgetLine> = emptyList()) {
+    val pages = listOf("Budget", "Ricorrenze", "Obiettivi", "Report", "Scadenze", "Categorie")
     if (page == "Altro" || page !in pages) {
         var showAccentDialog by remember { mutableStateOf(false) }
         LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -642,6 +652,17 @@ private fun Dashboard(data: FinanceData, allowance: Allowance, displayCurrency: 
         return
     }
     when (page) {
+        "Budget" -> if (budgetLines.isEmpty()) EmptyState("Nessun budget", "Tocca + per fissare un limite mensile a una categoria di uscita.", modifier) else LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item { Text("Mese corrente · arancione dall’80%, rosso oltre il limite", color = Muted, fontSize = 12.sp) }
+            items(budgetLines, key = { it.budget.id }) { line ->
+                val item = data.budgets.firstOrNull { it.s("id") == line.budget.id }
+                Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 14.dp)) {
+                        BudgetLineView(line, actions = { if (item != null) RecordActions(onEdit = { onEdit("budgets", item) }, onDelete = { onDelete("budgets", item) }) })
+                    }
+                }
+            }
+        }
         "Ricorrenze" -> if (data.recurring.isEmpty()) EmptyState("Nessuna ricorrenza", "Aggiungi stipendio e pagamenti mensili.", modifier) else LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { items(data.recurring, key = { it.s("id") }) { r -> SimpleRow(r.s("description"), "Ogni ${r.s("interval_count", "1")} ${when (r.s("frequency")) { "weekly" -> if (r.s("interval_count", "1") == "1") "settimana" else "settimane"; "monthly" -> if (r.s("interval_count", "1") == "1") "mese" else "mesi"; else -> if (r.s("interval_count", "1") == "1") "anno" else "anni" }} · Prossima ricorrenza: ${formatDate(r.s("next_due"))}", money(r.d("amount"), currencyForAccount(data, r.s("account_id").ifBlank { null }, r.s("currency", "EUR"))), r.s("type") == "income", onEdit = { onEdit("recurring_rules", r) }, onDelete = { onDelete("recurring_rules", r) }) } }
         "Obiettivi" -> if (data.goals.isEmpty()) EmptyState("Nessun obiettivo", "Crea un traguardo e segui i tuoi risparmi.", modifier) else LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { items(data.goals, key = { it.s("id") }) { g -> val progress = (g.d("current_amount") / g.d("target_amount").coerceAtLeast(.01)).coerceIn(0.0, 1.0); val goalCurrency = g.s("currency", "EUR"); Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) { Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(g.s("name"), fontWeight = FontWeight.SemiBold); Text("${(progress * 100).toInt()}%", color = Mint) }; LinearProgressIndicator({ progress.toFloat() }, Modifier.fillMaxWidth(), color = Mint, trackColor = Hairline); Text("${money(g.d("current_amount"), goalCurrency)} di ${money(g.d("target_amount"), goalCurrency)}", color = Muted, fontSize = 13.sp); Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { TextButton(onClick = { onAddSaving(g) }) { Icon(Icons.Default.Add, null, tint = Mint); Spacer(Modifier.width(6.dp)); Text("Aggiungi risparmio", color = Mint) }; RecordActions(onEdit = { onEdit("savings_goals", g) }, onDelete = { onDelete("savings_goals", g) }) } } } } }
         "Report" -> ReportScreen(data, displayCurrency, quote, modifier)
@@ -773,13 +794,80 @@ private fun Dashboard(data: FinanceData, allowance: Allowance, displayCurrency: 
 
 @Composable private fun EmptyState(title: String, detail: String, modifier: Modifier) { Column(modifier.fillMaxSize().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) { Icon(Icons.Default.Inbox, null, tint = Muted, modifier = Modifier.size(40.dp)); Spacer(Modifier.height(12.dp)); Text(title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold); Spacer(Modifier.height(6.dp)); Text(detail, color = Muted) } }
 @Composable private fun NoticeCard(text: String, isError: Boolean, dismiss: () -> Unit) { Surface(color = if (isError) Color(0xFF4A202A) else Color(0xFF1E382E), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) { Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text(text, color = if (isError) Color(0xFFFFA0A5) else Mint, modifier = Modifier.weight(1f), fontSize = 13.sp); IconButton(onClick = dismiss, modifier = Modifier.size(28.dp)) { Icon(Icons.Default.Close, "Chiudi", tint = Muted) } } } }
+private fun budgetLinesFor(data: FinanceData, month: String, quote: FxQuote?): List<BudgetLine> = calculateBudgetProgress(
+    data.budgets.map { BudgetInput(it.s("id"), it.s("category_id"), it.d("amount"), it.s("currency", "EUR")) },
+    data.categories.associate { it.s("id") to it.s("name") },
+    data.transactions.map { BudgetTx(it.s("type"), it.d("amount"), currencyForAccount(data, it.s("account_id").ifBlank { null }, it.s("currency", "EUR")), it.s("occurred_on"), it.s("category_id").ifBlank { null }, it.s("category").ifBlank { null }) },
+    month, quote?.eurToUsd,
+)
+
+/** Riga di un budget: nome, importi, barra colorata (verde, arancione dall'80%, rossa oltre il limite). */
+@Composable private fun BudgetLineView(line: BudgetLine, actions: (@Composable () -> Unit)? = null) {
+    val warning = Color(0xFFF5B453); val over = Color(0xFFFF7B82)
+    val barColor = when (line.status) { BudgetStatus.OVER -> over; BudgetStatus.WARNING -> warning; BudgetStatus.OK -> Mint }
+    val currency = line.budget.currency
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(line.categoryName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(line.spent?.let { "${money(it, currency)} di ${money(line.budget.amount, currency)}" } ?: "Limite ${money(line.budget.amount, currency)}", color = Muted, fontSize = 12.sp)
+            }
+            actions?.invoke()
+        }
+        LinearProgressIndicator({ (line.ratio ?: 0.0).coerceIn(0.0, 1.0).toFloat() }, Modifier.fillMaxWidth().padding(end = if (actions != null) 10.dp else 0.dp).height(8.dp), color = barColor, trackColor = Hairline, strokeCap = androidx.compose.ui.graphics.StrokeCap.Round, gapSize = 0.dp, drawStopIndicator = {})
+        Text(
+            when {
+                line.spent == null -> "Riepilogo sospeso: manca il cambio di riferimento."
+                line.status == BudgetStatus.OVER -> "Superato di ${money(-(line.remaining ?: 0.0), currency)}"
+                else -> "Restano ${money(line.remaining ?: 0.0, currency)} · ${((line.ratio ?: 0.0) * 100).toInt()}% usato"
+            },
+            color = when (line.status) { BudgetStatus.OVER -> over; BudgetStatus.WARNING -> warning; BudgetStatus.OK -> Muted }, fontSize = 12.sp,
+        )
+    }
+}
+
+@Composable
+@OptIn(ExperimentalMaterial3Api::class)
+private fun BudgetDialog(data: FinanceData, initial: JsonObject?, onDismiss: () -> Unit, onSave: (String, String?, JsonObject) -> Unit) {
+    val itemId = initial?.s("id")
+    val used = data.budgets.map { it.s("category_id") }.toSet()
+    val choices = data.categories.filter { it.s("kind") in listOf("expense", "both") && (it.s("id") == initial?.s("category_id") || it.s("id") !in used) }
+    var categoryId by remember(itemId) { mutableStateOf(initial?.s("category_id") ?: "") }
+    var amount by remember(itemId) { mutableStateOf(initial?.d("amount")?.let { String.format(Locale.ITALY, "%.2f", it) } ?: "") }
+    var currency by remember(itemId) { mutableStateOf(initial?.s("currency", "EUR") ?: "EUR") }
+    var open by remember { mutableStateOf(false) }
+    var inputError by remember { mutableStateOf("") }
+    AlertDialog(onDismissRequest = onDismiss, containerColor = Panel, title = { Text(if (itemId == null) "Nuovo budget mensile" else "Modifica budget", fontWeight = FontWeight.Bold) }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (choices.isEmpty()) Text("Crea prima una categoria di uscita, oppure tutte le categorie hanno già un budget.", color = Muted)
+            else ExposedDropdownMenuBox(expanded = open && itemId == null, onExpandedChange = { if (itemId == null) open = it }) {
+                OutlinedTextField(data.categories.firstOrNull { it.s("id") == categoryId }?.s("name") ?: "Scegli una categoria", {}, Modifier.menuAnchor().fillMaxWidth(), label = { Text("Categoria di uscita") }, readOnly = true, enabled = itemId == null, trailingIcon = { if (itemId == null) ExposedDropdownMenuDefaults.TrailingIcon(open) })
+                ExposedDropdownMenu(open && itemId == null, { open = false }) { choices.forEach { c -> DropdownMenuItem(text = { Text(c.s("name")) }, onClick = { categoryId = c.s("id"); open = false }) } }
+            }
+            OutlinedTextField(amount, { amount = it }, Modifier.fillMaxWidth(), label = { Text("Limite mensile") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { Text("Valuta", color = Muted); listOf("EUR", "USD").forEach { code -> FilterChip(selected = currency == code, onClick = { currency = code }, label = { Text(code) }) } }
+            Text("Il limite vale per ogni mese. La barra diventa arancione all’80% e rossa quando lo superi.", color = Muted, fontSize = 12.sp)
+            if (inputError.isNotBlank()) Text(inputError, color = Color(0xFFFF8288), fontSize = 13.sp)
+        }
+    }, confirmButton = { TextButton(onClick = {
+        // Come parseEuroAmount del sito: con la virgola i punti sono migliaia ("1.250,50"), altrimenti il punto è decimale.
+        val raw = amount.trim().replace(" ", "")
+        val value = (if (raw.contains(',')) raw.replace(".", "").replace(',', '.') else raw).toDoubleOrNull()
+        inputError = ""
+        if (categoryId.isBlank()) { inputError = "Scegli la categoria del budget."; return@TextButton }
+        if (value == null || value <= 0) { inputError = "Inserisci un importo mensile maggiore di zero."; return@TextButton }
+        onSave("budgets", itemId, json("category_id" to categoryId, "amount" to value, "currency" to currency))
+    }, enabled = choices.isNotEmpty()) { Text("Salva", color = Mint, fontWeight = FontWeight.Bold) } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla", color = Muted) } })
+}
+
 private fun formatDate(value: String): String = runCatching { LocalDate.parse(value).format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.ITALY)) }.getOrElse { value }
 
 @Composable private fun DeleteDialog(target: DeleteTarget, data: FinanceData, onDismiss: () -> Unit, onConfirm: (DeleteTarget) -> Unit) {
     val message = when (target.table) {
         "transactions" -> "Il movimento verrà rimosso dai saldi e dai report."
         "recurring_rules" -> "La regola verrà rimossa. I movimenti già creati resteranno nello storico."
-        "categories" -> "La categoria verrà rimossa. Le descrizioni già salvate nei movimenti resteranno nello storico."
+        "categories" -> "La categoria verrà rimossa. Le descrizioni già salvate nei movimenti resteranno nello storico." + if (data.budgets.any { it.s("category_id") == target.item.s("id") }) " Verrà eliminato anche il suo budget mensile." else ""
+        "budgets" -> "Il budget verrà rimosso. I movimenti non vengono modificati."
         "accounts" -> if (data.transactions.any { it.s("account_id") == target.item.s("id") || it.s("to_account_id") == target.item.s("id") } || data.recurring.any { it.s("account_id") == target.item.s("id") || it.s("to_account_id") == target.item.s("id") }) "Questo conto è collegato a movimenti o ricorrenze: non potrà essere rimosso finché restano quei collegamenti." else "Il conto e il saldo iniziale verranno rimossi."
         else -> "L’elemento verrà rimosso dai dati sincronizzati."
     }
@@ -789,6 +877,7 @@ private fun formatDate(value: String): String = runCatching { LocalDate.parse(va
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
 private fun EntryDialog(type: String, data: FinanceData, initial: JsonObject?, onDismiss: () -> Unit, onSave: (String, String?, JsonObject) -> Unit) {
+    if (type == "Budget") { BudgetDialog(data, initial, onDismiss, onSave); return }
     val fields = when (type) { "Movimenti" -> "transactions"; "Conti" -> "accounts"; "Ricorrenze" -> "recurring_rules"; "Obiettivi" -> "savings_goals"; else -> "categories" }
     val itemId = initial?.s("id")
     val initialName = initial?.s(if (fields == "transactions" || fields == "recurring_rules") "description" else "name").orEmpty()
