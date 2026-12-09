@@ -8,7 +8,10 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Build
 import android.provider.Settings
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -149,7 +152,8 @@ private fun JsonObject.d(key: String, fallback: Double = 0.0) = get(key)?.takeUn
 private fun JsonObject.b(key: String, fallback: Boolean = false) = get(key)?.takeUnless { it.isJsonNull }?.asBoolean ?: fallback
 private fun json(vararg entries: Pair<String, Any?>) = JsonObject().apply { entries.forEach { (k, v) -> if (v == null) add(k, null) else when (v) { is Number -> addProperty(k, v); is Boolean -> addProperty(k, v); else -> addProperty(k, v.toString()) } } }
 
-class MainActivity : ComponentActivity() {
+// FragmentActivity (sottoclasse di ComponentActivity) è richiesta da BiometricPrompt.
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -191,6 +195,63 @@ private fun FinanceApp(repo: SupabaseRepository) {
             if (System.currentTimeMillis() - savedAt < 86_400_000L && rate != null && date != null) FxQuote(rate, date) else null
         }) }
         var fxLoading by remember { mutableStateOf(false) }
+        val biometricLock = remember { BiometricLock(context) }
+        var biometricEnabled by remember { mutableStateOf(biometricLock.enabled) }
+        var locked by remember { mutableStateOf(session != null && biometricLock.enabled) }
+        var lockMessage by remember { mutableStateOf("") }
+
+        // Richiede di nuovo lo sblocco se l'app resta in background oltre RELOCK_AFTER_MS.
+        val lifecycleOwner = LocalLifecycleOwner.current
+        DisposableEffect(lifecycleOwner) {
+            var stoppedAt = 0L
+            val observer = LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_STOP -> stoppedAt = System.currentTimeMillis()
+                    Lifecycle.Event.ON_START -> if (stoppedAt > 0 && biometricLock.enabled && session != null &&
+                        System.currentTimeMillis() - stoppedAt > BiometricLock.RELOCK_AFTER_MS) locked = true
+                    else -> Unit
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
+
+        fun usePasswordInstead() {
+            scope.launch {
+                repo.logout(session)
+                session = null; data = FinanceData(); locked = false; lockMessage = ""
+            }
+        }
+
+        fun unlock() {
+            val activity = context.findFragmentActivity() ?: run { lockMessage = "Impossibile mostrare la richiesta di sblocco."; return }
+            val availability = BiometricLock.availability(context)
+            if (availability != BiometricAvailability.AVAILABLE) { lockMessage = BiometricLock.availabilityMessage(availability); return }
+            lockMessage = ""
+            BiometricLock.authenticate(activity, "Sblocca Finanze Personali", "Usa l’impronta o il volto", "Usa email e password",
+                onSuccess = { locked = false; lockMessage = "" },
+                onUsePassword = { usePasswordInstead() },
+                onError = { lockMessage = it ?: "" })
+        }
+
+        fun setBiometric(wanted: Boolean) {
+            error = ""; banner = ""
+            if (!wanted) {
+                biometricLock.enabled = false; biometricEnabled = false
+                banner = "Sblocco con impronta disattivato."
+                return
+            }
+            val availability = BiometricLock.availability(context)
+            if (availability != BiometricAvailability.AVAILABLE) { error = BiometricLock.availabilityMessage(availability); return }
+            val activity = context.findFragmentActivity() ?: return
+            BiometricLock.authenticate(activity, "Attiva lo sblocco con impronta", "Conferma con l’impronta o il volto", "Annulla",
+                onSuccess = {
+                    biometricLock.enabled = true; biometricEnabled = true
+                    banner = "Sblocco con impronta attivato: verrà richiesto a ogni apertura dell’app."
+                },
+                onUsePassword = { },
+                onError = { if (it != null) error = it })
+        }
 
         fun refresh() {
             val current = session ?: return
@@ -208,7 +269,7 @@ private fun FinanceApp(repo: SupabaseRepository) {
                 loading = false; ready = true
             }
         }
-        LaunchedEffect(session) { if (session != null) refresh() else ready = true }
+        LaunchedEffect(session, locked) { if (session != null) { if (!locked) refresh() } else ready = true }
         LaunchedEffect(session) {
             if (session != null) {
                 fxLoading = true
@@ -230,11 +291,19 @@ private fun FinanceApp(repo: SupabaseRepository) {
                     error = ""; banner = ""; loading = true
                     scope.launch {
                         runCatching { if (signup) repo.signUp(email, password).also { banner = it } else repo.login(email, password) }
-                            .onSuccess { if (it is CloudSession) { session = it; password = "" } }
+                            .onSuccess {
+                                if (it is CloudSession) {
+                                    session = it; password = ""; locked = false
+                                    if (!biometricLock.enabled && BiometricLock.availability(context) == BiometricAvailability.AVAILABLE)
+                                        banner = "Suggerimento: puoi attivare lo sblocco con impronta o volto da Altro."
+                                }
+                            }
                             .onFailure { error = it.message ?: "Accesso non riuscito." }
                         loading = false
                     }
                 }
+            } else if (locked) {
+                LockScreen(lockMessage, onUnlock = { unlock() }, onUsePassword = { usePasswordInstead() })
             } else {
                 val computed = remember(data, displayCurrency, fxQuote) { calculateAllowance(data, displayCurrency, fxQuote) }
                 val hasUnavailableFx = fxQuote == null && (computed.balance == null || (computed.payday != null && computed.reserved == null))
@@ -268,7 +337,7 @@ private fun FinanceApp(repo: SupabaseRepository) {
                             "Panoramica" -> Dashboard(data, computed, displayCurrency, hasUnavailableFx, Modifier.weight(1f), onOpen = { page = it }, onRefresh = { refresh() })
                             "Movimenti" -> MovementList(data, Modifier.weight(1f), onEdit = { editingRecord = it; form = "Movimenti" }, onDelete = { pendingDelete = DeleteTarget("transactions", it) })
                             "Conti" -> AccountList(data, Modifier.weight(1f), onEdit = { editingRecord = it; form = "Conti" }, onDelete = { pendingDelete = DeleteTarget("accounts", it) })
-                            else -> OtherPages(page, data, displayCurrency, fxQuote, hasUnavailableFx, Modifier.weight(1f), onPage = { page = it }, onAddSaving = { savingGoal = it; savingAmount = "" }, onEdit = { table, item -> editingRecord = item; form = when (table) { "recurring_rules" -> "Ricorrenze"; "savings_goals" -> "Obiettivi"; else -> "Categorie" } }, onDelete = { table, item -> pendingDelete = DeleteTarget(table, item) }, onAccentChange = { hex -> accentHexSetting = hex; accentPrefs.edit().putString("accent_hex", hex).apply() })
+                            else -> OtherPages(page, data, displayCurrency, fxQuote, hasUnavailableFx, Modifier.weight(1f), onPage = { page = it }, onAddSaving = { savingGoal = it; savingAmount = "" }, onEdit = { table, item -> editingRecord = item; form = when (table) { "recurring_rules" -> "Ricorrenze"; "savings_goals" -> "Obiettivi"; else -> "Categorie" } }, onDelete = { table, item -> pendingDelete = DeleteTarget(table, item) }, onAccentChange = { hex -> accentHexSetting = hex; accentPrefs.edit().putString("accent_hex", hex).apply() }, biometricEnabled = biometricEnabled, onBiometricChange = { setBiometric(it) })
                         }
                     }
                 }
@@ -345,6 +414,43 @@ private fun LoginScreen(email: String, onEmail: (String) -> Unit, password: Stri
         Spacer(Modifier.height(20.dp)); Button(onClick = submit, enabled = !busy && email.isNotBlank() && password.length >= 8, modifier = Modifier.fillMaxWidth().height(54.dp), colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = AccentForeground)) { if (busy) CircularProgressIndicator(Modifier.size(22.dp), color = AccentForeground) else Text(if (signup) "Crea account" else "Accedi", fontWeight = FontWeight.Bold) }
         if (!signup) TextButton(onClick = onForgot, enabled = !busy, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Password dimenticata?", color = Muted) }
         TextButton(onClick = { onSignup(!signup) }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text(if (signup) "Ho già un account" else "Crea un account", color = Muted) }
+    }
+}
+
+@Composable
+private fun LockScreen(message: String, onUnlock: () -> Unit, onUsePassword: () -> Unit) {
+    // Mostra subito la richiesta biometrica all'apertura della schermata.
+    LaunchedEffect(Unit) { onUnlock() }
+    Column(Modifier.fillMaxSize().background(Ink).padding(horizontal = 26.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Box(Modifier.size(84.dp).background(Mint.copy(alpha = .14f), RoundedCornerShape(50)), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.Fingerprint, null, tint = Mint, modifier = Modifier.size(46.dp))
+        }
+        Spacer(Modifier.height(22.dp)); Text("FINANZE PERSONALI", color = Mint, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+        Spacer(Modifier.height(10.dp)); Text("App bloccata", fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp)); Text("Sblocca con l’impronta o il volto per vedere i tuoi dati.", color = Muted)
+        if (message.isNotBlank()) { Spacer(Modifier.height(14.dp)); Text(message, color = Color(0xFFFF7B82)) }
+        Spacer(Modifier.height(26.dp))
+        Button(onClick = onUnlock, modifier = Modifier.fillMaxWidth().height(54.dp), colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = AccentForeground)) {
+            Icon(Icons.Default.Fingerprint, null); Spacer(Modifier.width(8.dp)); Text("Sblocca", fontWeight = FontWeight.Bold)
+        }
+        TextButton(onClick = onUsePassword) { Text("Accedi con email e password", color = Muted) }
+    }
+}
+
+@Composable
+private fun BiometricSettingCard(enabled: Boolean, onChange: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    val availability = remember { BiometricLock.availability(context) }
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(Icons.Default.Fingerprint, null, tint = Mint)
+            Column(Modifier.weight(1f)) {
+                Text("Sblocco con impronta", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (availability == BiometricAvailability.AVAILABLE) "Chiedi impronta o volto all’apertura dell’app" else BiometricLock.availabilityMessage(availability), color = Muted, fontSize = 12.sp)
+            }
+            Switch(checked = enabled, onCheckedChange = onChange, enabled = enabled || availability == BiometricAvailability.AVAILABLE,
+                colors = SwitchDefaults.colors(checkedThumbColor = AccentForeground, checkedTrackColor = Mint))
+        }
     }
 }
 
@@ -525,12 +631,13 @@ private fun Dashboard(data: FinanceData, allowance: Allowance, displayCurrency: 
     }
 }
 
-@Composable private fun OtherPages(page: String, data: FinanceData, displayCurrency: String, quote: FxQuote?, hasUnavailableFx: Boolean, modifier: Modifier, onPage: (String) -> Unit, onAddSaving: (JsonObject) -> Unit, onEdit: (String, JsonObject) -> Unit, onDelete: (String, JsonObject) -> Unit, onAccentChange: (String) -> Unit) {
+@Composable private fun OtherPages(page: String, data: FinanceData, displayCurrency: String, quote: FxQuote?, hasUnavailableFx: Boolean, modifier: Modifier, onPage: (String) -> Unit, onAddSaving: (JsonObject) -> Unit, onEdit: (String, JsonObject) -> Unit, onDelete: (String, JsonObject) -> Unit, onAccentChange: (String) -> Unit, biometricEnabled: Boolean, onBiometricChange: (Boolean) -> Unit) {
     val pages = listOf("Ricorrenze", "Obiettivi", "Report", "Scadenze", "Categorie")
     if (page == "Altro" || page !in pages) {
         var showAccentDialog by remember { mutableStateOf(false) }
         LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { AppUpdateCenter() }
+            item { BiometricSettingCard(biometricEnabled, onBiometricChange) }
             item { Card(onClick = { showAccentDialog = true }, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) { Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { Icon(Icons.Default.Palette, null, tint = Mint); Column(Modifier.weight(1f)) { Text("Colore d’accento", fontSize = 16.sp, fontWeight = FontWeight.SemiBold); Text("Personalizza pulsanti e dettagli", color = Muted, fontSize = 12.sp) }; Box(Modifier.size(25.dp).background(Mint, RoundedCornerShape(50))) } } }
             items(pages) { label -> Card(onClick = { onPage(label) }, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) { Row(Modifier.fillMaxWidth().padding(18.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text(label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold); Icon(Icons.Default.ChevronRight, null, tint = Mint) } } }
         }
