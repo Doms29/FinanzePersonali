@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - 'androidApp/**'
+      - 'shared-tests/**'
       - '*.gradle.kts'
       - 'gradle.properties'
       - '.github/workflows/android-build.yml'
