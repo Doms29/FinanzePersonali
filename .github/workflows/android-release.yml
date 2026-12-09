@@ -1,0 +1,115 @@
+name: Publish Android APK
+
+on:
+  push:
+    branches:
+      - cloud-migration
+      - codex/spendable-before-salary
+    paths:
+      - 'androidApp/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle/**'
+      - 'gradle.properties'
+      - '.github/workflows/android-release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Java
+        uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Check release signing configuration
+        id: signing
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [[ -n "$ANDROID_KEYSTORE_BASE64" && -n "$ANDROID_KEYSTORE_PASSWORD" && -n "$ANDROID_KEY_ALIAS" && -n "$ANDROID_KEY_PASSWORD" ]]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::APK publication skipped. Configure the Android signing secrets in repository settings."
+            {
+              echo "## Android APK not published"
+              echo "Configure these GitHub Actions secrets to enable signed APK releases: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Configure Android SDK
+        if: steps.signing.outputs.configured == 'true'
+        shell: bash
+        run: |
+          echo "ANDROID_HOME=/usr/local/lib/android/sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=/usr/local/lib/android/sdk" >> "$GITHUB_ENV"
+          echo "/usr/local/lib/android/sdk/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          yes | /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root=/usr/local/lib/android/sdk --licenses >/dev/null || true
+          /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root=/usr/local/lib/android/sdk "platforms;android-37.0" "platform-tools"
+
+      - name: Create signed release APK
+        if: steps.signing.outputs.configured == 'true'
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/finanze-release.jks"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/finanze-release.jks" >> "$GITHUB_ENV"
+          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/finanze-release.jks"
+          VERSION_CODE=$((GITHUB_RUN_NUMBER + 1))
+          VERSION_NAME="1.0.$VERSION_CODE"
+          echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+          ./gradlew --no-daemon :androidApp:assembleRelease \
+            -PandroidVersionCode="$VERSION_CODE" \
+            -PandroidVersionName="$VERSION_NAME"
+
+      - name: Publish APK release
+        if: steps.signing.outputs.configured == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK_PATH="androidApp/build/outputs/apk/release/androidApp-release.apk"
+          if [[ ! -s "$APK_PATH" ]]; then
+            echo "::error::Signed APK was not found at the expected path: $APK_PATH"
+            echo "APK files produced by the build:"
+            find androidApp/build/outputs/apk -type f -print 2>/dev/null || true
+            exit 1
+          fi
+
+          RELEASE_TAG="android-v$VERSION_NAME"
+          gh release create "$RELEASE_TAG" "$APK_PATH#FinanzePersonali.apk" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Finanze Personali Android $VERSION_NAME" \
+            --notes "APK Android firmato. Versione $VERSION_NAME."
+
+          RELEASE_URL=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url --jq '.url')
+          {
+            echo "## APK Android pubblicato"
+            echo "- Versione: $VERSION_NAME"
+            echo "- Release: $RELEASE_URL"
+            echo "- File: FinanzePersonali.apk"
+          } >> "$GITHUB_STEP_SUMMARY"

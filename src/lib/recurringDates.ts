@@ -7,6 +7,7 @@ export type CalendarRecurringRule = {
   type: 'income' | 'expense' | 'transfer'
   category: string | null
   frequency: RecurringFrequency
+  interval_count?: number
   next_due: string
   active: boolean
   day_of_month: number
@@ -26,17 +27,18 @@ function daysInMonth(year: number, month: number): number {
   return new Date(Date.UTC(year, month + 1, 0, 12)).getUTCDate()
 }
 
-export function addInterval(value: string, frequency: RecurringFrequency, day: number): string {
+export function addInterval(value: string, frequency: RecurringFrequency, day: number, intervalCount = 1): string {
   const date = dateFromISO(value)
   const requestedDay = Math.max(1, Math.min(31, Math.trunc(day) || 1))
+  const count = Math.max(1, Math.trunc(intervalCount) || 1)
 
   if (frequency === 'weekly') {
-    date.setUTCDate(date.getUTCDate() + 7)
+    date.setUTCDate(date.getUTCDate() + 7 * count)
     return isoDate(date)
   }
 
-  const year = date.getUTCFullYear() + (frequency === 'yearly' ? 1 : 0)
-  const month = date.getUTCMonth() + (frequency === 'monthly' ? 1 : 0)
+  const year = date.getUTCFullYear() + (frequency === 'yearly' ? count : 0)
+  const month = date.getUTCMonth() + (frequency === 'monthly' ? count : 0)
   const normalizedYear = year + Math.floor(month / 12)
   const normalizedMonth = month % 12
   const nextDay = Math.min(requestedDay, daysInMonth(normalizedYear, normalizedMonth))
@@ -54,12 +56,12 @@ export function recurringDatesInMonth(rule: CalendarRecurringRule, month: string
   let steps = 0
 
   while (due < firstDay && steps < 1200) {
-    due = addInterval(due, rule.frequency, rule.day_of_month)
+    due = addInterval(due, rule.frequency, rule.day_of_month, rule.interval_count)
     steps++
   }
   while (due < afterLastDay && (!rule.end_date || due <= rule.end_date) && steps < 1200) {
     occurrences.push(due)
-    due = addInterval(due, rule.frequency, rule.day_of_month)
+    due = addInterval(due, rule.frequency, rule.day_of_month, rule.interval_count)
     steps++
   }
   return occurrences
