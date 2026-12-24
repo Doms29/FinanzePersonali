@@ -19,3 +19,13 @@ fun nextRecurringDate(date: LocalDate, frequency: String, dayOfMonth: Int?, inte
     }
     return month.atDay(minOf(day, month.lengthOfMonth()))
 }
+
+/**
+ * Giorno abituale da salvare quando si modifica una ricorrenza. Resta quello di prima se la data non cambia,
+ * o se la nuova data è solo quel giorno accorciato dal mese (31 → 28 febbraio). Altrimenti è il giorno scelto.
+ */
+fun usualDayOfMonth(date: LocalDate, frequency: String, oldDate: String?, oldFrequency: String?, oldDay: Int?): Int {
+    if (oldDay == null || oldDay !in 1..31 || frequency != oldFrequency) return date.dayOfMonth
+    val sameDay = date.toString() == oldDate || date.dayOfMonth == minOf(oldDay, date.lengthOfMonth())
+    return if (sameDay) oldDay else date.dayOfMonth
+}

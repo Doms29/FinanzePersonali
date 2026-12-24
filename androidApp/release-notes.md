@@ -1,4 +1,1 @@
-- Stipendio arrivato prima? In Altro → Ricorrenze tocca Già ricevuto: puoi aggiungerlo subito con data e importo reali, oppure dire che è già nel saldo. Non verrà contato due volte e la prossima data non cambia. Vale anche per le uscite (Già pagato).
-- Allinea saldo ti avvisa se sul conto sta per arrivare una ricorrenza.
-- Modificare una ricorrenza non cambia più i movimenti già registrati.
-- Scritte più chiare: prossime entrate e uscite con gli importi, ricorrenze in pausa, categorie in italiano.
+- Corretto: modificando una ricorrenza fissata al 29, 30 o 31 in un mese più corto, il giorno abituale non cambia più.
