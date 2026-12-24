@@ -22,8 +22,9 @@ export function useFinanceData(session: Session | null, messages: Messages, pref
   const [loading, setLoading] = useState(false)
   const [budgets, setBudgets] = useState<Budget[]>([])
 
-  async function loadAll() {
-    if (!supabase || !session) return
+  /** Ricarica tutto; restituisce conti e movimenti appena letti, null se il caricamento non riesce. */
+  async function loadAll(): Promise<{ accounts: Account[]; transactions: Tx[] } | null> {
+    if (!supabase || !session) return null
     setLoading(true)
     setError('')
     try {
@@ -50,7 +51,8 @@ export function useFinanceData(session: Session | null, messages: Messages, pref
         allTransactions.push(...batch)
         if (batch.length < pageSize) break
       }
-      setAccounts((results[0].data ?? []) as Account[])
+      const allAccounts = (results[0].data ?? []) as Account[]
+      setAccounts(allAccounts)
       setRecurring((results[1].data ?? []) as Recurring[])
       setGoals((results[2].data ?? []) as Goal[])
       setCategories((results[3].data ?? []) as Category[])
@@ -62,8 +64,10 @@ export function useFinanceData(session: Session | null, messages: Messages, pref
         })),
       )
       setTransactions(allTransactions)
+      return { accounts: allAccounts, transactions: allTransactions }
     } catch (e) {
       setError(errorMessage(e))
+      return null
     } finally {
       setLoading(false)
     }

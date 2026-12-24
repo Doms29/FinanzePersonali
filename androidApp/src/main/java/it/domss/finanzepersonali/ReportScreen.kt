@@ -17,7 +17,7 @@ import java.time.LocalDate
 
 @Composable internal fun ReportScreen(data: FinanceData, displayCurrency: String, quote: FxQuote?, modifier: Modifier) {
     val month = LocalDate.now().toString().take(7)
-    val rows = data.transactions.filter { it.s("occurred_on").startsWith(month) }
+    val rows = withoutAdjustments(data.transactions).filter { it.s("occurred_on").startsWith(month) }
     fun converted(row: JsonObject): Double? = convertAmount(row.d("amount"), currencyForAccount(data, row.s("account_id").ifBlank { null }, row.s("currency", "EUR")), displayCurrency, quote)
     val incomeValues = rows.filter { it.s("type") == "income" }.map { converted(it) }
     val expenseValues = rows.filter { it.s("type") == "expense" }.map { converted(it) }
@@ -48,12 +48,12 @@ internal class TrendData(val balances: List<MonthBalance>, val totals: List<Mont
 internal fun buildTrends(data: FinanceData, displayCurrency: String, quote: FxQuote?, endMonth: String): TrendData? {
     val txs = data.transactions.map { tx ->
         val amount = convertAmount(tx.d("amount"), currencyForAccount(data, tx.s("account_id").ifBlank { null }, tx.s("currency", "EUR")), displayCurrency, quote) ?: return null
-        TrendTx(tx.s("type"), amount, tx.s("occurred_on"), tx.s("category").ifBlank { null })
+        TrendTx(tx.s("type"), amount, tx.s("occurred_on"), tx.s("category").ifBlank { null }, isAdjustment(tx))
     }
     // Confronto per categoria: i movimenti divisi contano una riga per parte.
     val categoryTxs = expandSplits(data.transactions).map { tx ->
         val amount = convertAmount(tx.d("amount"), currencyForAccount(data, tx.s("account_id").ifBlank { null }, tx.s("currency", "EUR")), displayCurrency, quote) ?: return null
-        TrendTx(tx.s("type"), amount, tx.s("occurred_on"), tx.s("category").ifBlank { null })
+        TrendTx(tx.s("type"), amount, tx.s("occurred_on"), tx.s("category").ifBlank { null }, isAdjustment(tx))
     }
     val opening = data.accounts.sumOf { a -> convertAmount(a.d("opening_balance"), a.s("currency", "EUR"), displayCurrency, quote) ?: return null }
     val months = lastMonths(endMonth, 12)

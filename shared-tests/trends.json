@@ -33,6 +33,27 @@
           { "category": "Altre categorie", "current": 15, "previous": 20 }
         ]
       }
+    },
+    {
+      "name": "le rettifiche del saldo contano solo nel saldo",
+      "opening": 1000,
+      "endMonth": "2026-03",
+      "count": 2,
+      "maxCategories": 6,
+      "transactions": [
+        { "type": "expense", "amount": 100, "occurred_on": "2026-02-10", "category": "Spesa" },
+        { "type": "expense", "amount": 60, "occurred_on": "2026-02-28", "category": null, "is_adjustment": true },
+        { "type": "income", "amount": 25, "occurred_on": "2026-03-15", "category": null, "is_adjustment": true }
+      ],
+      "expected": {
+        "months": ["2026-02", "2026-03"],
+        "balances": [840, 865],
+        "totals": [
+          { "month": "2026-02", "income": 0, "expense": 100 },
+          { "month": "2026-03", "income": 0, "expense": 0 }
+        ],
+        "categories": [{ "category": "Spesa", "current": 0, "previous": 100 }]
+      }
     }
   ]
 }

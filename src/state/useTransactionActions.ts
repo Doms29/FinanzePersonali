@@ -3,7 +3,7 @@ import type { Tab, Tx } from '../types'
 import type { ActionContext } from './useFinanceData'
 import type { TxSplit } from '../lib/splits'
 import { RECEIPTS_BUCKET, compressReceipt, newReceiptPath } from '../lib/receipts'
-import { emptyTx, euro, kindLabel, today } from '../lib/format'
+import { emptyTx, euro, today, txKindLabel } from '../lib/format'
 import { errorMessage } from '../lib/errorMessage'
 import { largestPart, validSplits } from '../lib/splits'
 import { supabase } from '../lib/supabase'
@@ -246,7 +246,7 @@ export function useTransactionActions({ session, messages, data }: ActionContext
     ]
     const lines = transactions.map(t => [
       t.occurred_on,
-      kindLabel(t.type),
+      txKindLabel(t),
       t.description,
       t.category ?? '',
       String(t.amount),

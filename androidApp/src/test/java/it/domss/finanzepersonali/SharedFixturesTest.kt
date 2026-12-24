@@ -60,7 +60,7 @@ class SharedFixturesTest {
     @Test fun trends() {
         for (c in load("trends.json")) {
             val name = c.str("name")
-            val txs = c.get("transactions").objects().map { TrendTx(it.str("type")!!, it.num("amount")!!, it.str("occurred_on")!!, it.str("category")) }
+            val txs = c.get("transactions").objects().map { TrendTx(it.str("type")!!, it.num("amount")!!, it.str("occurred_on")!!, it.str("category"), isAdjustment(it)) }
             val expected = c.getAsJsonObject("expected")
             val months = lastMonths(c.str("endMonth")!!, c.int("count")!!)
             assertEquals("$name: mesi", expected.getAsJsonArray("months").map { it.asString }, months)
@@ -93,6 +93,14 @@ class SharedFixturesTest {
             val parts = splitParts(c.getAsJsonObject("transaction")).map { Triple(it.str("category"), it.str("category_id"), it.d("amount")) }
             val expected = c.get("expected").objects().map { Triple(it.str("category"), it.str("category_id"), it.d("amount")) }
             assertEquals(c.str("name"), expected, parts)
+        }
+    }
+
+    @Test fun balanceAdjustment() {
+        for (c in load("balance-adjustment.json")) {
+            val actual = parseBalance(c.str("input")!!)
+            near(c.num("actual"), actual, "${c.str("name")}: saldo letto")
+            if (actual != null) near(c.num("difference"), balanceDifference(c.num("current")!!, actual), "${c.str("name")}: differenza")
         }
     }
 

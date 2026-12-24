@@ -33,6 +33,13 @@ object FinanceBackup {
 
     private fun kindLabel(type: String) = when (type) { "income" -> "Entrata"; "expense" -> "Uscita"; else -> "Giroconto" }
 
+    /** Come txKindLabel del sito: le rettifiche del saldo non sono vere entrate o uscite. */
+    private fun txKindLabel(tx: JsonObject) = when {
+        !isAdjustment(tx) -> kindLabel(tx.s("type"))
+        tx.s("type") == "income" -> "Rettifica in aumento"
+        else -> "Rettifica in diminuzione"
+    }
+
     /** Importo come nel sito (String(numero) in JavaScript): 700, 12.5, 0.1. */
     private fun plainAmount(value: Double): String = BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()
 
@@ -43,7 +50,7 @@ object FinanceBackup {
         val header = listOf("Data", "Tipo", "Descrizione", "Categoria", "Importo", "Valuta", "Conto", "Conto destinazione", "Note")
         val lines = data.transactions.map { t ->
             listOf(
-                t.s("occurred_on"), kindLabel(t.s("type")), t.s("description"), t.s("category"), plainAmount(t.d("amount")),
+                t.s("occurred_on"), txKindLabel(t), t.s("description"), t.s("category"), plainAmount(t.d("amount")),
                 currencyForAccount(data, t.s("account_id").ifBlank { null }, t.s("currency", "EUR")),
                 accounts[t.s("account_id")]?.s("name").orEmpty(), accounts[t.s("to_account_id")]?.s("name").orEmpty(), t.s("notes"),
             )

@@ -80,29 +80,23 @@ private fun fullMonthName(month: String): String = runCatching {
     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(17.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(if (income) Icons.Default.ArrowDownward else if (transfer) Icons.Default.SwapHoriz else Icons.Default.ArrowUpward, null, tint = tint, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(13.dp)); Column(Modifier.weight(1f)) { Text(tx.s("description", "Movimento"), fontWeight = FontWeight.SemiBold); Text("${formatDate(tx.s("occurred_on"))} · ${validSplits(tx)?.let(::splitCategoriesLabel) ?: tx.s("category", "Senza categoria")}" + tx.s("source_label").let { if (it.isBlank()) "" else " · $it" }, color = Muted, fontSize = 12.sp) }
+            Spacer(Modifier.width(13.dp)); Column(Modifier.weight(1f)) { Text(tx.s("description", "Movimento"), fontWeight = FontWeight.SemiBold); Text("${formatDate(tx.s("occurred_on"))} · ${if (isAdjustment(tx)) "Non conta in entrate e uscite" else validSplits(tx)?.let(::splitCategoriesLabel) ?: tx.s("category", "Senza categoria")}" + tx.s("source_label").let { if (it.isBlank()) "" else " · $it" }, color = Muted, fontSize = 12.sp) }
             Text((if (income) "+" else if (transfer) "↔ " else "−") + money(tx.d("amount"), currencyForAccount(data, tx.s("account_id").ifBlank { null }, tx.s("currency", "EUR"))), color = tint, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             if (onReceipt != null && tx.s("receipt_path").isNotEmpty()) IconButton(onClick = onReceipt) { Icon(Icons.Default.ReceiptLong, "Vedi scontrino", tint = Muted) }
-            if (onEdit != null) IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, "Modifica movimento", tint = Muted) }
+            // Una rettifica si elimina o si rifà con "Allinea saldo", non si modifica.
+            if (onEdit != null && !isAdjustment(tx)) IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, "Modifica movimento", tint = Muted) }
             if (onDelete != null) IconButton(onClick = onDelete) { Icon(Icons.Default.DeleteOutline, "Elimina movimento", tint = Color(0xFFFF8288)) }
         }
     }
 }
 
-@Composable internal fun AccountList(data: FinanceData, modifier: Modifier, onEdit: (JsonObject) -> Unit, onDelete: (JsonObject) -> Unit) {
+@Composable internal fun AccountList(data: FinanceData, modifier: Modifier, onAlign: (JsonObject) -> Unit, onEdit: (JsonObject) -> Unit, onDelete: (JsonObject) -> Unit) {
     if (data.accounts.isEmpty()) { EmptyState("Nessun conto", "Aggiungi i conti che vuoi tenere sotto controllo.", modifier); return }
     LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         items(data.accounts, key = { it.s("id") }) { account ->
-            val total = account.d("opening_balance") + data.transactions.sumOf { tx ->
-                if (tx.s("occurred_on") > LocalDate.now().toString()) 0.0 else when {
-                    tx.s("type") == "transfer" && tx.s("account_id") == account.s("id") -> -tx.d("amount")
-                    tx.s("type") == "transfer" && tx.s("to_account_id") == account.s("id") -> tx.d("amount")
-                    tx.s("account_id") == account.s("id") && tx.s("type") == "income" -> tx.d("amount")
-                    tx.s("account_id") == account.s("id") && tx.s("type") == "expense" -> -tx.d("amount")
-                    else -> 0.0
-                }
-            }
-            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(19.dp)) { Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.AccountBalanceWallet, null, tint = Mint); Spacer(Modifier.width(10.dp)); Column(Modifier.weight(1f)) { Text(account.s("name") + " · " + account.s("currency", "EUR"), fontWeight = FontWeight.SemiBold); Text("Saldo iniziale ${money(account.d("opening_balance"), account.s("currency", "EUR"))}", color = Muted, fontSize = 12.sp) }; Text(money(total, account.s("currency", "EUR")), fontWeight = FontWeight.Bold); IconButton(onClick = { onEdit(account) }) { Icon(Icons.Default.Edit, "Modifica conto", tint = Muted) }; IconButton(onClick = { onDelete(account) }) { Icon(Icons.Default.DeleteOutline, "Elimina conto", tint = Color(0xFFFF8288)) } } }
+            val total = accountBalance(data, account)
+            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(19.dp)) { Column { Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.AccountBalanceWallet, null, tint = Mint); Spacer(Modifier.width(10.dp)); Column(Modifier.weight(1f)) { Text(account.s("name") + " · " + account.s("currency", "EUR"), fontWeight = FontWeight.SemiBold); Text("Saldo iniziale ${money(account.d("opening_balance"), account.s("currency", "EUR"))}", color = Muted, fontSize = 12.sp) }; Text(money(total, account.s("currency", "EUR")), fontWeight = FontWeight.Bold); IconButton(onClick = { onEdit(account) }) { Icon(Icons.Default.Edit, "Modifica conto", tint = Muted) }; IconButton(onClick = { onDelete(account) }) { Icon(Icons.Default.DeleteOutline, "Elimina conto", tint = Color(0xFFFF8288)) } }
+                TextButton(onClick = { onAlign(account) }, modifier = Modifier.padding(start = 6.dp, bottom = 6.dp)) { Icon(Icons.Default.Balance, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Allinea saldo") } } }
         }
     }
 }

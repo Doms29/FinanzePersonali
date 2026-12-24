@@ -8,6 +8,7 @@ import { categoryComparison, lastMonths, monthEndBalances, monthlyIncomeExpense 
 import { calculateSpendingAllowance } from '../src/lib/spendingAllowance.ts'
 import { formatCurrency } from '../src/lib/currency.ts'
 import { emptyTxFilters, filterTransactions } from '../src/lib/transactionFilters.ts'
+import { balanceDifference, parseBalance } from '../src/lib/balanceAdjustment.ts'
 import { splitParts } from '../src/lib/splits.ts'
 
 const load = name => JSON.parse(readFileSync(new URL(`../shared-tests/${name}`, import.meta.url), 'utf8'))
@@ -65,6 +66,14 @@ for (const c of load('split-categories.json').cases) {
   test(`[condiviso] parti per categoria: ${c.name}`, () => {
     const parts = splitParts(c.transaction).map(p => ({ category: p.category, category_id: p.category_id ?? null, amount: Number(p.amount) }))
     assert.deepEqual(parts, c.expected)
+  })
+}
+
+for (const c of load('balance-adjustment.json').cases) {
+  test(`[condiviso] allinea saldo: ${c.name}`, () => {
+    const actual = parseBalance(c.input)
+    assert.equal(actual, c.actual)
+    if (actual !== null) assert.equal(balanceDifference(c.current, actual), c.difference)
   })
 }
 

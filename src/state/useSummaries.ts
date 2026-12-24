@@ -13,6 +13,7 @@ import { expandSplits } from '../lib/splits'
 import { monthNow, today } from '../lib/format'
 import { recurringDatesInMonth } from '../lib/recurringDates'
 import { useMemo, useState } from 'react'
+import { withoutAdjustments } from '../lib/balanceAdjustment'
 
 /** Riepiloghi calcolati dai dati: Panoramica, previsioni, budget, grafici, report, calendario e filtri. */
 export function useSummaries(data: FinanceData, preferences: Preferences) {
@@ -23,10 +24,12 @@ export function useSummaries(data: FinanceData, preferences: Preferences) {
   const [filters, setFilters] = useState<TxFilters>(emptyTxFilters())
   const [reportMonth, setReportMonth] = useState(monthNow())
 
+  // Per entrate/uscite, categorie e budget: le rettifiche del saldo non contano (nei saldi invece sì).
+  const statTransactions = useMemo(() => withoutAdjustments(transactions), [transactions])
   const stats = useMemo(() => {
     const inDisplay = (amount: number, currency: Currency) =>
       convertCurrency(amount, currency, displayCurrency, currencyRate?.eurToUsd ?? null)
-    const monthRows = transactions.filter(t => t.occurred_on.startsWith(dashboardMonth))
+    const monthRows = statTransactions.filter(t => t.occurred_on.startsWith(dashboardMonth))
     const income = monthRows
       .filter(t => t.type === 'income')
       .reduce((s, t) => s + (inDisplay(Number(t.amount), accountCurrency(t.account_id, t.currency)) ?? 0), 0)
@@ -59,7 +62,7 @@ export function useSummaries(data: FinanceData, preferences: Preferences) {
     [transactions, accounts, displayCurrency, currencyRate],
   )
   // Per i calcoli per categoria: i movimenti divisi diventano una riga per parte (prima della conversione).
-  const categoryParts = useMemo(() => expandSplits(transactions), [transactions])
+  const categoryParts = useMemo(() => expandSplits(statTransactions), [statTransactions])
   const convertedCategoryParts = useMemo(
     () =>
       categoryParts.map(t => ({
@@ -154,7 +157,7 @@ export function useSummaries(data: FinanceData, preferences: Preferences) {
   )
 
   const filtered = useMemo(() => filterTransactions(transactions, filters), [transactions, filters])
-  const reportRows = transactions.filter(t => t.occurred_on.startsWith(reportMonth))
+  const reportRows = statTransactions.filter(t => t.occurred_on.startsWith(reportMonth))
   const reportIncome = reportRows
     .filter(t => t.type === 'income')
     .reduce((s, t) => s + (toDisplay(Number(t.amount), accountCurrency(t.account_id, t.currency)) ?? 0), 0)

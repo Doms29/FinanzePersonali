@@ -4,6 +4,8 @@ export type TrendTx = {
   amount: number
   occurred_on: string
   category: string | null
+  /** Rettifica del saldo: conta solo in monthEndBalances. */
+  is_adjustment?: boolean
 }
 export type MonthTotals = { month: string; income: number; expense: number }
 export type MonthBalance = { month: string; balance: number }
@@ -22,12 +24,12 @@ export function lastMonths(end: string, count = 12): string[] {
   return out
 }
 
-/** Entrate e uscite registrate in ciascun mese (i giroconti non contano). */
+/** Entrate e uscite registrate in ciascun mese (giroconti e rettifiche non contano). */
 export function monthlyIncomeExpense(txs: TrendTx[], months: string[]): MonthTotals[] {
   const rows = new Map(months.map(month => [month, { month, income: 0, expense: 0 }]))
   for (const t of txs) {
     const row = rows.get(t.occurred_on.slice(0, 7))
-    if (!row || t.type === 'transfer') continue
+    if (!row || t.type === 'transfer' || t.is_adjustment) continue
     if (t.type === 'income') row.income += Number(t.amount)
     else row.expense += Number(t.amount)
   }
@@ -60,7 +62,7 @@ export function categoryComparison(txs: TrendTx[], month: string, maxRows = 6): 
   const prev = previousMonth(month)
   const map = new Map<string, CategoryComparison>()
   for (const t of txs) {
-    if (t.type !== 'expense') continue
+    if (t.type !== 'expense' || t.is_adjustment) continue
     const m = t.occurred_on.slice(0, 7)
     if (m !== month && m !== prev) continue
     const category = t.category?.trim() || 'Senza categoria'

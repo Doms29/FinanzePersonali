@@ -1,2 +1,2 @@
-- Nuova guida interattiva: al primo accesso ti mostra dove trovare conti, movimenti, Puoi spendere e impostazioni, illuminando ogni punto dell'app.
-- La puoi rivedere quando vuoi da Altro → Rivedi la guida.
+- Nuovo pulsante Allinea saldo in ogni conto: scrivi quanti soldi hai davvero (in banca o in contanti) e l'app registra la differenza.
+- La rettifica compare tra i movimenti ma non conta in entrate, uscite e budget; se sbagli, puoi eliminarla.

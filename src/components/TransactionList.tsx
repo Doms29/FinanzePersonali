@@ -1,7 +1,7 @@
 import type { Account, Category, Recurring, Tx } from '../types'
 import type { Currency } from '../lib/currency'
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarClock, Pencil, ReceiptText, Trash2 } from 'lucide-react'
-import { dateLabel, kindLabel } from '../lib/format'
+import { dateLabel, kindLabel, txKindLabel } from '../lib/format'
 import { useFinance } from '../state/FinanceContext'
 import { splitParts } from '../lib/splits'
 
@@ -29,7 +29,9 @@ export function TransactionList({
         const parts = splitParts(t)
         const categoryLabel =
           parts.length > 1
-            ? parts.map(p => (p.category_id && categories.find(c => c.id === p.category_id)?.name) || p.category).join(' + ')
+            ? parts
+                .map(p => (p.category_id && categories.find(c => c.id === p.category_id)?.name) || p.category)
+                .join(' + ')
             : category?.name || t.category || 'Senza categoria'
         const label = t.description || kindLabel(t.type)
         return (
@@ -46,7 +48,8 @@ export function TransactionList({
             <div className="tx-main">
               <b>{label}</b>
               <span>
-                {kindLabel(t.type)} · {dateLabel(t.occurred_on)} · {categoryLabel}
+                {txKindLabel(t)} · {dateLabel(t.occurred_on)}
+                {t.is_adjustment ? '' : ' · ' + categoryLabel}
                 {t.source_label ? ' · ' + t.source_label : ''}
                 {t.account_id ? ' · ' + (accounts.find(a => a.id === t.account_id)?.name ?? 'Conto') : ''}
                 {t.to_account_id ? ' → ' + (accounts.find(a => a.id === t.to_account_id)?.name ?? 'Conto') : ''}
@@ -70,14 +73,17 @@ export function TransactionList({
                   <ReceiptText size={14} />
                 </button>
               )}
-              <button
-                className="icon-btn"
-                onClick={() => onEdit(t)}
-                title="Modifica"
-                aria-label={`Modifica movimento ${label}`}
-              >
-                <Pencil size={14} />
-              </button>
+              {/* Una rettifica si elimina o si rifà con "Allinea saldo", non si modifica. */}
+              {!t.is_adjustment && (
+                <button
+                  className="icon-btn"
+                  onClick={() => onEdit(t)}
+                  title="Modifica"
+                  aria-label={`Modifica movimento ${label}`}
+                >
+                  <Pencil size={14} />
+                </button>
+              )}
               <button
                 className="icon-btn danger-btn"
                 onClick={() => onDelete(t.id)}

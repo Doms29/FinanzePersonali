@@ -81,6 +81,8 @@ internal fun FinanceApp(repo: SupabaseRepository) {
         val tourTargets = remember { TourTargets() }
         var tourStep by remember { mutableStateOf<Int?>(null) }
         val onboardingPrefs = remember { context.getSharedPreferences("finance_onboarding", 0) }
+        var aligningAccount by remember { mutableStateOf<JsonObject?>(null) }
+        var alignError by remember { mutableStateOf("") }
         var savingGoal by remember { mutableStateOf<JsonObject?>(null) }
         var savingAmount by remember { mutableStateOf("") }
         var displayCurrency by remember { mutableStateOf(context.getSharedPreferences("finance_display", 0).getString("currency", "EUR") ?: "EUR") }
@@ -296,7 +298,7 @@ internal fun FinanceApp(repo: SupabaseRepository) {
                         when (page) {
                             "Panoramica" -> Dashboard(data, computed, displayCurrency, hasUnavailableFx, Modifier.weight(1f), onOpen = { page = it }, onRefresh = { refresh() }, budgets = budgetLines)
                             "Movimenti" -> MovementList(data, movementFilters, { movementFilters = it }, Modifier.weight(1f), onEdit = { editingRecord = it; form = "Movimenti" }, onDelete = { deleteMovement(it) }, onReceipt = { showReceipt(it.s("receipt_path"), it.s("description")) })
-                            "Conti" -> AccountList(data, Modifier.weight(1f), onEdit = { editingRecord = it; form = "Conti" }, onDelete = { pendingDelete = DeleteTarget("accounts", it) })
+                            "Conti" -> AccountList(data, Modifier.weight(1f), onAlign = { alignError = ""; aligningAccount = it }, onEdit = { editingRecord = it; form = "Conti" }, onDelete = { pendingDelete = DeleteTarget("accounts", it) })
                             else -> OtherPages(page, data, displayCurrency, fxQuote, hasUnavailableFx, Modifier.weight(1f), onPage = { page = it }, onAddSaving = { savingGoal = it; savingAmount = "" }, onEdit = { table, item -> editingRecord = item; form = when (table) { "recurring_rules" -> "Ricorrenze"; "savings_goals" -> "Obiettivi"; "budgets" -> "Budget"; else -> "Categorie" } }, onDelete = { table, item -> pendingDelete = DeleteTarget(table, item) }, onAccentChange = { hex -> accentHexSetting = hex; accentPrefs.edit().putString("accent_hex", hex).apply(); SpendingWidget.render(context) }, biometricEnabled = biometricEnabled, onBiometricChange = { setBiometric(it) }, budgetLines = budgetLines, onRestartTour = { tourStep = 0 })
                         }
                     }
@@ -364,6 +366,23 @@ internal fun FinanceApp(repo: SupabaseRepository) {
                         }
                     }
                 })
+                aligningAccount?.let { account ->
+                    AlignBalanceDialog(data, account, loading, alignError, onDismiss = { aligningAccount = null }, onSave = { actual ->
+                        val active = session ?: return@AlignBalanceDialog
+                        scope.launch {
+                            loading = true; alignError = ""
+                            runCatching {
+                                // Rilegge prima i dati: conta anche ciò che è stato inserito da un altro dispositivo.
+                                val fresh = repo.load(active)
+                                val payload = adjustmentPayload(fresh, account.s("id"), actual)
+                                if (payload == null) fresh else { repo.insert(active, "transactions", payload); repo.load(active) }
+                            }
+                                .onSuccess { data = it; aligningAccount = null; banner = "Saldo di “${account.s("name")}” allineato a ${money(actual, account.s("currency", "EUR"))}." }
+                                .onFailure { alignError = it.message ?: "Salvataggio non riuscito." }
+                            loading = false
+                        }
+                    })
+                }
                 if (savingGoal != null) AlertDialog(
                     onDismissRequest = { savingGoal = null }, containerColor = Panel,
                     title = { Text("Aggiungi ai risparmi") },

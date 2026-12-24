@@ -1,5 +1,6 @@
 import type { Currency } from '../lib/currency'
-import { Pencil, Trash2, WalletCards } from 'lucide-react'
+import { AlignBalanceDialog } from '../components/AlignBalanceDialog'
+import { Pencil, Scale, Trash2, WalletCards } from 'lucide-react'
 import { calculateAccountBalance } from '../lib/accountBalance'
 import { euro, today } from '../lib/format'
 import { useFinance } from '../state/FinanceContext'
@@ -15,6 +16,9 @@ export function AccountsPage() {
     setEditingAccount,
     formatAmount,
     saveAccount,
+    aligningAccount,
+    setAligningAccount,
+    alignBalance,
     deleteAccount,
   } = useFinance()
   return (
@@ -120,6 +124,9 @@ export function AccountsPage() {
                   <strong>{formatAmount(bal, a.currency === 'USD' ? 'USD' : 'EUR')}</strong>
                   <small>Saldo iniziale {euro(Number(a.opening_balance), a.currency === 'USD' ? 'USD' : 'EUR')}</small>
                   {a.notes && <p>{a.notes}</p>}
+                  <button className="secondary full-width" onClick={() => setAligningAccount(a)}>
+                    <Scale size={15} /> Allinea saldo
+                  </button>
                 </article>
               )
             })}
@@ -127,6 +134,15 @@ export function AccountsPage() {
           </div>
         </div>
       </section>
+      {aligningAccount && (
+        <AlignBalanceDialog
+          account={aligningAccount}
+          balance={calculateAccountBalance(aligningAccount.id, aligningAccount.opening_balance, transactions, today())}
+          busy={busy}
+          onClose={() => setAligningAccount(null)}
+          onSave={alignBalance}
+        />
+      )}
     </>
   )
 }

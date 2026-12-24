@@ -1,5 +1,5 @@
 import type { Currency } from './currency'
-import type { TxType } from '../types'
+import type { Tx, TxType } from '../types'
 import { formatCurrency } from './currency'
 
 export const AUTH_REDIRECT_URL = 'https://finanzepersonali-domss.vercel.app'
@@ -11,6 +11,9 @@ export const today = () => {
 export const monthNow = () => today().slice(0, 7)
 export const dateLabel = (s: string) => (s ? new Date(s + 'T12:00:00').toLocaleDateString('it-IT') : '—')
 export const kindLabel = (t: TxType) => (t === 'income' ? 'Entrata' : t === 'expense' ? 'Uscita' : 'Giroconto')
+/** Tipo di un movimento registrato: le rettifiche del saldo non sono vere entrate o uscite. */
+export const txKindLabel = (t: Pick<Tx, 'type' | 'is_adjustment'>) =>
+  t.is_adjustment ? (t.type === 'income' ? 'Rettifica in aumento' : 'Rettifica in diminuzione') : kindLabel(t.type)
 export const accentTextColor = (hex: string) => {
   const channels = hex
     .slice(1)

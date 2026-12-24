@@ -28,6 +28,8 @@ export type Tx = {
   notes: string | null
   external_id?: string | null
   source_label?: string | null
+  /** Rettifica creata da "Allinea saldo": conta nei saldi, non nelle statistiche. */
+  is_adjustment?: boolean
   receipt_path?: string | null
   /** Parti per categoria (movimento diviso); null = una sola categoria. */
   splits?: { category: string; category_id?: string | null; amount: number }[] | null

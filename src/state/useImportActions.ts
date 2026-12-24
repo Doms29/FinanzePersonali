@@ -5,7 +5,7 @@ import { errorMessage } from '../lib/errorMessage'
 import { useState } from 'react'
 
 /** Importazione del vecchio database SQLite dell'app desktop. */
-export function useImportActions(messages: Messages, loadAll: () => Promise<void>) {
+export function useImportActions(messages: Messages, loadAll: () => Promise<unknown>) {
   const { setError, setNotice } = messages
   const [importPreview, setImportPreview] = useState<ImportPreview | null>(null)
   const [importResult, setImportResult] = useState<{

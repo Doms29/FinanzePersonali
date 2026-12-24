@@ -66,6 +66,12 @@ Stato del progetto configurato: `0001_initial_schema.sql` è già stata eseguita
 - `category`/`category_id` restano valorizzate con la parte più grande. Saldi e totali usano l'importo del movimento; budget, report per categoria, confronto categorie e filtro usano le parti (`src/lib/splits.ts`, `Splits.kt`, casi in `shared-tests/split-categories.json`).
 - Non si dividono giroconti, ricorrenze e movimenti importati.
 
+## Allinea saldo (rettifiche)
+- Migrazione `20261224090000_balance_adjustments.sql`: colonna `transactions.is_adjustment` (predefinita `false`). Va eseguita **prima** di pubblicare sito e app.
+- Conti → **Allinea saldo**: si scrive il saldo reale e la differenza diventa un movimento "Rettifica saldo" con la data di oggi. Prima di calcolarla, sito e app rileggono i dati dal server.
+- Le rettifiche contano nei saldi (quindi anche in "Puoi spendere" e nelle previsioni), ma non in entrate/uscite, categorie e budget. Non si modificano: si eliminano o si allinea di nuovo.
+- Logica in `src/lib/balanceAdjustment.ts` e `Adjustments.kt`, casi in `shared-tests/balance-adjustment.json` e `trends.json`.
+
 ## Accesso biometrico (passkey)
 - Usa le passkey di Supabase Auth (`supabase.auth.registerPasskey()`, `signInWithPasskey()`, `passkey.list()/update()/delete()`), quindi richiede `@supabase/supabase-js` 2.105 o successivo. La funzione è in beta su Supabase.
 - Configurazione Supabase: Dashboard → Authentication → Passkeys attivo, Relying Party ID `finanzepersonali-domss.vercel.app`, origine `https://finanzepersonali-domss.vercel.app`.

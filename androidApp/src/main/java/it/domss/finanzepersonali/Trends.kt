@@ -1,7 +1,7 @@
 package it.domss.finanzepersonali
 
 /** Serie mensili per i grafici del Report. Stesse regole di src/lib/trends.ts del sito. */
-data class TrendTx(val type: String, val amount: Double, val occurredOn: String, val category: String?)
+data class TrendTx(val type: String, val amount: Double, val occurredOn: String, val category: String?, val isAdjustment: Boolean = false)
 data class MonthTotals(val month: String, val income: Double, val expense: Double)
 data class MonthBalance(val month: String, val balance: Double)
 data class CategoryComparison(val category: String, val current: Double, val previous: Double)
@@ -22,7 +22,7 @@ fun monthlyIncomeExpense(txs: List<TrendTx>, months: List<String>): List<MonthTo
     val wanted = months.toSet()
     for (t in txs) {
         val m = t.occurredOn.take(7)
-        if (m !in wanted || t.type == "transfer") continue
+        if (m !in wanted || t.type == "transfer" || t.isAdjustment) continue
         if (t.type == "income") income[m] = (income[m] ?: 0.0) + t.amount else expense[m] = (expense[m] ?: 0.0) + t.amount
     }
     return months.map { MonthTotals(it, income[it] ?: 0.0, expense[it] ?: 0.0) }
@@ -48,7 +48,7 @@ fun categoryComparison(txs: List<TrendTx>, month: String, maxRows: Int = 6): Lis
     val prev = previousMonth(month)
     val map = LinkedHashMap<String, CategoryComparison>()
     for (t in txs) {
-        if (t.type != "expense") continue
+        if (t.type != "expense" || t.isAdjustment) continue
         val m = t.occurredOn.take(7)
         if (m != month && m != prev) continue
         val category = t.category?.trim().takeUnless { it.isNullOrEmpty() } ?: "Senza categoria"

@@ -1,0 +1,16 @@
+{
+  "description": "Allinea saldo: lettura del saldo scritto dall'utente (null = non valido) e differenza da registrare rispetto al saldo calcolato.",
+  "cases": [
+    { "name": "mancano delle uscite", "current": 1300, "input": "1240", "actual": 1240, "difference": -60 },
+    { "name": "mancano delle entrate, con decimali", "current": 100.1, "input": "120,35", "actual": 120.35, "difference": 20.25 },
+    { "name": "il punto separa le migliaia", "current": 1300, "input": "1.240", "actual": 1240, "difference": -60 },
+    { "name": "migliaia e decimali", "current": 0, "input": "12.345,67 €", "actual": 12345.67, "difference": 12345.67 },
+    { "name": "punto decimale", "current": 10, "input": "25.50", "actual": 25.5, "difference": 15.5 },
+    { "name": "conto in rosso", "current": 20, "input": "-15,5", "actual": -15.5, "difference": -35.5 },
+    { "name": "conto vuoto", "current": 45, "input": "0", "actual": 0, "difference": -45 },
+    { "name": "già allineato nonostante gli arrotondamenti", "current": 0.30000000000000004, "input": "0,30", "actual": 0.3, "difference": 0 },
+    { "name": "vuoto", "current": 10, "input": "  ", "actual": null, "difference": null },
+    { "name": "testo", "current": 10, "input": "abc", "actual": null, "difference": null },
+    { "name": "troppi decimali", "current": 10, "input": "10,555", "actual": null, "difference": null }
+  ]
+}
