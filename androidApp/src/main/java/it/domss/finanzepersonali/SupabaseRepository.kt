@@ -18,6 +18,8 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 data class CloudSession(val accessToken: String, val refreshToken: String, val userId: String, val expiresAt: Long)
@@ -29,6 +31,8 @@ data class FinanceData(
     val categories: List<JsonObject> = emptyList(),
     val budgets: List<JsonObject> = emptyList(),
 )
+
+private val REFRESH_LOCK = Mutex()
 
 class SupabaseRepository(context: Context) {
     private val appContext = context.applicationContext
@@ -102,7 +106,14 @@ class SupabaseRepository(context: Context) {
     }
 
     private suspend fun validSession(old: CloudSession): CloudSession {
-        val latest = currentSession ?: old
+        fun CloudSession.fresh() = expiresAt > System.currentTimeMillis() / 1000 + 60
+        (currentSession ?: old).takeIf { it.fresh() }?.let { return it }
+        return REFRESH_LOCK.withLock { refreshSession(old) }
+    }
+
+    /** Un rinnovo alla volta: app, widget e notifiche condividono la sessione salvata e il token vale una volta sola. */
+    private suspend fun refreshSession(old: CloudSession): CloudSession {
+        val latest = restoreSession() ?: currentSession ?: old
         if (latest.expiresAt > System.currentTimeMillis() / 1000 + 60) return latest
         val body = JsonObject().apply { addProperty("refresh_token", latest.refreshToken) }
         val data = gson.fromJson(call("/auth/v1/token?grant_type=refresh_token", "POST", body = body), JsonObject::class.java)
@@ -113,6 +124,7 @@ class SupabaseRepository(context: Context) {
         val latest = currentSession ?: session
         if (latest != null) runCatching { call("/auth/v1/logout", "POST", token = latest.accessToken) }
         prefs.edit().clear().apply()
+        PaymentInbox(appContext).clear()
         currentSession = null
     }
 
@@ -151,6 +163,12 @@ class SupabaseRepository(context: Context) {
         val token = validSession(session).accessToken
         val payload = values.deepCopy().apply { addProperty("user_id", session.userId) }
         call("/rest/v1/$table", "POST", token, payload, mapOf("Prefer" to "return=minimal"))
+    }
+
+    /** Pagamento confermato da una notifica: se è già stato salvato (stesso external_id) non crea un doppione. */
+    internal suspend fun insertPayment(session: CloudSession, values: JsonObject) {
+        val payload = values.deepCopy().apply { addProperty("user_id", session.userId) }
+        call("/rest/v1/transactions?on_conflict=user_id,external_id", "POST", validSession(session).accessToken, payload, mapOf("Prefer" to "resolution=ignore-duplicates,return=minimal"))
     }
 
     suspend fun update(session: CloudSession, table: String, id: String, values: JsonObject) {

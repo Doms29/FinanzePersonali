@@ -44,7 +44,8 @@ internal data class DeleteTarget(val table: String, val item: JsonObject)
 internal fun EntryDialog(type: String, data: FinanceData, initial: JsonObject?, onDismiss: () -> Unit, onSave: (String, String?, JsonObject) -> Unit, onReceiptChange: (ReceiptChange) -> Unit = {}, onViewReceipt: (String) -> Unit = {}) {
     if (type == "Budget") { BudgetDialog(data, initial, onDismiss, onSave); return }
     val fields = when (type) { "Movimenti" -> "transactions"; "Conti" -> "accounts"; "Ricorrenze" -> "recurring_rules"; "Obiettivi" -> "savings_goals"; else -> "categories" }
-    val itemId = initial?.s("id")
+    // Senza id è un movimento nuovo già compilato (pagamento da confermare).
+    val itemId = initial?.s("id")?.ifBlank { null }
     val initialName = initial?.s(if (fields == "transactions" || fields == "recurring_rules") "description" else "name").orEmpty()
     var name by remember(itemId) { mutableStateOf(initialName) }
     var amount by remember(itemId) { mutableStateOf(initial?.d(when (fields) { "accounts" -> "opening_balance"; "savings_goals" -> "target_amount"; else -> "amount" })?.toString().orEmpty() ?: "") }

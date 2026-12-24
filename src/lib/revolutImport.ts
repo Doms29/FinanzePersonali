@@ -154,3 +154,25 @@ export function suggestCategory(description: string, history: CategoryHistory[])
   }
   return best ? { category_id: best.category_id, category: best.category } : null
 }
+
+export type RecordedTx = { type: string; amount: number; occurred_on: string; account_id: string | null; external_id?: string | null; is_adjustment?: boolean }
+
+/**
+ * Righe dell'estratto conto che sembrano già registrate in altro modo (a mano, da una ricorrenza o dalle notifiche):
+ * stesso conto, tipo e importo, al massimo 3 giorni di distanza. Ogni movimento vale per una sola riga.
+ */
+export function findRecorded(candidates: ImportCandidate[], transactions: RecordedTx[], accountId: string): Set<string> {
+  const day = (s: string) => Date.parse(`${s}T12:00:00Z`) / 86_400_000
+  const free = transactions.filter(t => t.account_id === accountId && !t.is_adjustment && !t.external_id?.startsWith('revolut:'))
+  const found = new Set<string>()
+  for (const c of candidates) {
+    const distance = (t: RecordedTx) => Math.abs(day(t.occurred_on) - day(c.date))
+    const match = free
+      .filter(t => t.type === c.type && Math.round(Number(t.amount) * 100) === Math.round(c.amount * 100) && distance(t) <= 3)
+      .sort((a, b) => distance(a) - distance(b))[0]
+    if (!match) continue
+    free.splice(free.indexOf(match), 1)
+    found.add(c.externalId)
+  }
+  return found
+}

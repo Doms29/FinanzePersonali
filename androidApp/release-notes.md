@@ -1,1 +1,4 @@
-- Corretto: modificando una ricorrenza fissata al 29, 30 o 31 in un mese più corto, il giorno abituale non cambia più.
+- Pagamenti Revolut: l'app può leggere le notifiche di Revolut e chiederti se aggiungere il movimento con un tocco. Si attiva da Altro → Pagamenti Revolut e non aggiunge mai nulla senza la tua conferma.
+- Nuovo elenco Da confermare, per approvare più pagamenti insieme.
+- Riconosce stipendio e abbonamenti già previsti tra le Ricorrenze, e avvisa se un pagamento sembra già presente.
+- Propone la categoria usata l'ultima volta per lo stesso negozio.

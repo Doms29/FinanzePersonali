@@ -59,7 +59,7 @@ internal fun calculateAllowance(data: FinanceData, displayCurrency: String, quot
 }
 
 @Composable
-internal fun Dashboard(data: FinanceData, allowance: Allowance, displayCurrency: String, hasUnavailableFx: Boolean, modifier: Modifier, onOpen: (String) -> Unit, onRefresh: () -> Unit, budgets: List<BudgetLine> = emptyList()) {
+internal fun Dashboard(data: FinanceData, allowance: Allowance, displayCurrency: String, hasUnavailableFx: Boolean, modifier: Modifier, onOpen: (String) -> Unit, onRefresh: () -> Unit, budgets: List<BudgetLine> = emptyList(), pendingPayments: Int = 0) {
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             Card(Modifier.tourTarget("allowance"), colors = CardDefaults.cardColors(containerColor = Color(0xFF17362F)), shape = RoundedCornerShape(24.dp)) {
@@ -71,6 +71,7 @@ internal fun Dashboard(data: FinanceData, allowance: Allowance, displayCurrency:
                 }
             }
         }
+        if (pendingPayments > 0) item { PendingPaymentsCard(pendingPayments) { onOpen("Da confermare") } }
         if (budgets.isNotEmpty()) item {
             Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(22.dp)) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {

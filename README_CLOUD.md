@@ -58,6 +58,13 @@ Stato del progetto configurato: `0001_initial_schema.sql` è già stata eseguita
 - Modificare una ricorrenza non cambia più i movimenti già registrati.
 - "Allinea saldo" avvisa se sul conto è prevista una ricorrenza entro 10 giorni (`src/lib/recurringSettlement.ts`, `RecurringSettlement.kt`, casi in `shared-tests/upcoming-rules.json`).
 
+## Pagamenti dalle notifiche di Revolut (solo Android)
+- `RevolutPayments.kt` (logica pura, testata): riconosce solo "Paid … at …" e "You received …" in inglese; tutto il resto è ignorato. Per un testo nuovo aggiungere prima il caso in `RevolutPaymentsTest.kt`.
+- `PaymentInbox.kt`: servizio di lettura (scarta le app diverse da `com.revolut.revolut`), registro sul telefono, notifica con i pulsanti e salvataggio. `PaymentUi.kt`: elenco "Da confermare" e attivazione.
+- Il testo e il saldo non vengono salvati; al server arrivano solo i movimenti confermati, con `external_id` = `revolut-notif:<id>` (indice unico: nessun doppione). Uscendo dall'account il registro si cancella.
+- L'importazione dell'estratto conto sul sito segnala "forse già presente" le righe già registrate a mano o dalle notifiche (`findRecorded`).
+- Dalla 2.0 le versioni sono `2.0.N`: N resta il `versionCode` e deve sempre crescere, perché l'aggiornamento dentro l'app confronta quello.
+
 ## Foto degli scontrini
 - Migrazione `20261211090000_receipt_photos.sql`: colonna `transactions.receipt_path` e bucket Storage privato `receipts` (5 MB, solo immagini). Ogni utente legge e scrive solo nella cartella `<user_id>/`.
 - Sito (`src/lib/receipts.ts`) e Android (`Receipts.kt`) riducono la foto a 1600 px in JPEG prima di caricarla (senza dati EXIF/GPS); la foto si vede con un link firmato di 2 minuti (sito) o scaricandola con la sessione (Android).

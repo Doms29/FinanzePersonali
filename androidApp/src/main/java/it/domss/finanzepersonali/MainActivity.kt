@@ -1,5 +1,7 @@
 package it.domss.finanzepersonali
 
+import android.content.Intent
+import android.content.SharedPreferences
 import android.os.Bundle
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
@@ -48,12 +50,22 @@ class MainActivity : FragmentActivity() {
         FinanceNotifications.ensureChannel(this)
         FinanceNotifications.schedule(this, replace = false)
         val repo = SupabaseRepository(this)
-        setContent { FinanceApp(repo) }
+        PaymentNotifications.reconnect(this)
+        paymentToOpen.value = if (savedInstanceState == null) intent.getStringExtra(PaymentNotifications.EXTRA_ID) else null
+        setContent { FinanceApp(repo, paymentToOpen) }
+    }
+
+    /** Pagamento aperto da "Modifica" o toccando la notifica. */
+    private val paymentToOpen = mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra(PaymentNotifications.EXTRA_ID)?.let { paymentToOpen.value = it }
     }
 }
 
 @Composable
-internal fun FinanceApp(repo: SupabaseRepository) {
+internal fun FinanceApp(repo: SupabaseRepository, paymentToOpen: MutableState<String?>) {
     val context = LocalContext.current
     val accentPrefs = remember { context.getSharedPreferences("finance_theme", 0) }
     var accentHexSetting by remember { mutableStateOf(accentPrefs.getString("accent_hex", DEFAULT_ACCENT_HEX) ?: DEFAULT_ACCENT_HEX) }
@@ -85,6 +97,9 @@ internal fun FinanceApp(repo: SupabaseRepository) {
         var alignError by remember { mutableStateOf("") }
         var settlingRule by remember { mutableStateOf<JsonObject?>(null) }
         var settleError by remember { mutableStateOf("") }
+        val inbox = remember { PaymentInbox(context) }
+        var payments by remember { mutableStateOf(inbox.pending()) }
+        var editingPayment by remember { mutableStateOf<PaymentEvent?>(null) }
         var savingGoal by remember { mutableStateOf<JsonObject?>(null) }
         var savingAmount by remember { mutableStateOf("") }
         var displayCurrency by remember { mutableStateOf(context.getSharedPreferences("finance_display", 0).getString("currency", "EUR") ?: "EUR") }
@@ -171,6 +186,18 @@ internal fun FinanceApp(repo: SupabaseRepository) {
                 loading = false; ready = true
             }
         }
+        // Pagamenti rilevati o confermati dalla notifica mentre l'app è aperta.
+        DisposableEffect(inbox) {
+            var added = inbox.addedCount()
+            val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+                payments = inbox.pending()
+                val now = inbox.addedCount()
+                if (now > added && !loading && session != null) refresh()
+                added = now
+            }
+            inbox.prefs.registerOnSharedPreferenceChangeListener(listener)
+            onDispose { inbox.prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+        }
         LaunchedEffect(session, locked) { if (session != null) { if (!locked) refresh() } else ready = true }
         LaunchedEffect(session) {
             if (session != null) {
@@ -228,6 +255,12 @@ internal fun FinanceApp(repo: SupabaseRepository) {
                         loading = false
                     }
                 }
+                fun editPayment(event: PaymentEvent) {
+                    val account = revolutAccount(data, inbox.accountId)
+                    editingPayment = event
+                    editingRecord = paymentPayload(event, data, account?.s("id").orEmpty(), suggestCategory(event, data, inbox.learned))
+                    form = "Movimenti"
+                }
                 // Eliminazione immediata del movimento; per 6 secondi "Annulla" reinserisce la stessa riga (stesso id), come sul sito.
                 fun deleteMovement(tx: JsonObject) {
                     val active = session ?: return
@@ -283,7 +316,7 @@ internal fun FinanceApp(repo: SupabaseRepository) {
                     Column(Modifier.fillMaxSize().padding(pad)) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 13.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (page in listOf("Ricorrenze", "Obiettivi", "Report", "Scadenze", "Categorie", "Budget")) IconButton(onClick = { page = "Altro" }) { Icon(Icons.Default.ArrowBack, "Indietro", tint = Muted) }
+                                if (page in listOf("Da confermare", "Ricorrenze", "Obiettivi", "Report", "Scadenze", "Categorie", "Budget")) IconButton(onClick = { page = "Altro" }) { Icon(Icons.Default.ArrowBack, "Indietro", tint = Muted) }
                                 Column { Text("FINANZE PERSONALI", color = Mint, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp); Text(page, fontSize = 24.sp, fontWeight = FontWeight.Bold) }
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -298,7 +331,27 @@ internal fun FinanceApp(repo: SupabaseRepository) {
                         if (error.isNotBlank()) NoticeCard(error, true) { error = "" }
                         if (banner.isNotBlank()) NoticeCard(banner, false) { banner = "" }
                         when (page) {
-                            "Panoramica" -> Dashboard(data, computed, displayCurrency, hasUnavailableFx, Modifier.weight(1f), onOpen = { page = it }, onRefresh = { refresh() }, budgets = budgetLines)
+                            "Panoramica" -> Dashboard(data, computed, displayCurrency, hasUnavailableFx, Modifier.weight(1f), onOpen = { page = it }, onRefresh = { refresh() }, budgets = budgetLines, pendingPayments = payments.size)
+                            "Da confermare" -> PaymentList(payments, data, inbox, loading, Modifier.weight(1f), onEdit = { editPayment(it) },
+                                onIgnore = { inbox.mark(it.id, PaymentStatus.IGNORED); PaymentNotifications.dismiss(context, it.id) },
+                                onAdd = { chosen ->
+                                    val active = session
+                                    if (active != null) scope.launch {
+                                        loading = true; error = ""; banner = ""
+                                        var done = 0; var message = ""
+                                        runCatching {
+                                            for ((event, planned) in chosen) {
+                                                message = confirmPayment(repo, active, inbox, event, data, planned?.rule?.s("id"), planned?.rule?.s("next_due"))
+                                                PaymentNotifications.dismiss(context, event.id); done++
+                                            }
+                                        }.onFailure { error = it.message ?: "Salvataggio non riuscito." }
+                                        if (done > 0) {
+                                            banner = if (chosen.size == 1) message else "$done pagamenti aggiunti."
+                                            runCatching { repo.load(active) }.onSuccess { data = it }.onFailure { error = "Salvato, ma i dati non sono aggiornati: tocca Sincronizza." }
+                                        }
+                                        loading = false
+                                    }
+                                })
                             "Movimenti" -> MovementList(data, movementFilters, { movementFilters = it }, Modifier.weight(1f), onEdit = { editingRecord = it; form = "Movimenti" }, onDelete = { deleteMovement(it) }, onReceipt = { showReceipt(it.s("receipt_path"), it.s("description")) })
                             "Conti" -> AccountList(data, Modifier.weight(1f), onAlign = { alignError = ""; aligningAccount = it }, onEdit = { editingRecord = it; form = "Conti" }, onDelete = { pendingDelete = DeleteTarget("accounts", it) })
                             else -> OtherPages(page, data, displayCurrency, fxQuote, hasUnavailableFx, Modifier.weight(1f), onPage = { page = it }, onAddSaving = { savingGoal = it; savingAmount = "" }, onEdit = { table, item -> editingRecord = item; form = when (table) { "recurring_rules" -> "Ricorrenze"; "savings_goals" -> "Obiettivi"; "budgets" -> "Budget"; else -> "Categorie" } }, onDelete = { table, item -> pendingDelete = DeleteTarget(table, item) }, onAccentChange = { hex -> accentHexSetting = hex; accentPrefs.edit().putString("accent_hex", hex).apply(); SpendingWidget.render(context) }, biometricEnabled = biometricEnabled, onBiometricChange = { setBiometric(it) }, budgetLines = budgetLines, onRestartTour = { tourStep = 0 }, onSettle = { settleError = ""; settlingRule = it })
@@ -313,11 +366,26 @@ internal fun FinanceApp(repo: SupabaseRepository) {
                             onSkip = { finishTour() })
                     }
                 } }
-                if (form != null) EntryDialog(form!!, data, editingRecord, onDismiss = { form = null; editingRecord = null }, onReceiptChange = { pendingReceipt = it }, onViewReceipt = { showReceipt(it, editingRecord?.s("description").orEmpty()) }, onSave = { table, id, values ->
+                LaunchedEffect(paymentToOpen.value, ready) {
+                    val id = paymentToOpen.value ?: return@LaunchedEffect
+                    if (!ready) return@LaunchedEffect
+                    paymentToOpen.value = null
+                    page = "Da confermare"
+                    // Una ricorrenza prevista o un possibile doppione si scelgono dall'elenco.
+                    val event = inbox.find(id)?.takeIf { it.status == PaymentStatus.PENDING } ?: return@LaunchedEffect
+                    val account = revolutAccount(data, inbox.accountId) ?: return@LaunchedEffect
+                    if (proposePayment(event, data, account.s("id"), inbox.learned) is PaymentProposal.New) editPayment(event)
+                }
+                if (form != null) EntryDialog(form!!, data, editingRecord, onDismiss = { form = null; editingRecord = null; editingPayment = null }, onReceiptChange = { pendingReceipt = it }, onViewReceipt = { showReceipt(it, editingRecord?.s("description").orEmpty()) }, onSave = { table, id, values ->
                     val active = session ?: return@EntryDialog
                     val receipt = if (table == "transactions") pendingReceipt else ReceiptChange()
                     val oldReceipt = editingRecord?.s("receipt_path").orEmpty().takeIf { table == "transactions" && it.isNotEmpty() }
                     pendingReceipt = ReceiptChange()
+                    val payment = editingPayment
+                    if (payment != null) {
+                        values.addProperty("external_id", PAYMENT_ID_PREFIX + payment.id)
+                        values.addProperty("source_label", paymentSourceLabel(payment, data))
+                    }
                     scope.launch {
                         loading = true
                         var uploaded: String? = null
@@ -325,7 +393,10 @@ internal fun FinanceApp(repo: SupabaseRepository) {
                             // Prima si carica la foto nuova, poi si salva il movimento che la indica.
                             receipt.newPhoto?.let { photo -> newReceiptPath(active.userId).also { path -> repo.uploadReceipt(active, path, photo); uploaded = path; values.addProperty("receipt_path", path) } }
                             if (receipt.remove) values.add("receipt_path", JsonNull.INSTANCE)
-                            if (id == null) repo.insert(active, table, values)
+                            if (payment != null) {
+                                repo.insertPayment(active, values)
+                                inbox.learn(payment, values.s("category")); inbox.mark(payment.id, PaymentStatus.ADDED); PaymentNotifications.dismiss(context, payment.id)
+                            } else if (id == null) repo.insert(active, table, values)
                             else {
                                 repo.update(active, table, id, values)
                                 // Ricorrenze: i movimenti già registrati non si toccano, la modifica vale dalle prossime volte.
@@ -334,7 +405,7 @@ internal fun FinanceApp(repo: SupabaseRepository) {
                             if (oldReceipt != null && receipt.changed) runCatching { repo.deleteReceipt(active, oldReceipt) }
                             repo.load(active)
                         }
-                            .onSuccess { data = it; banner = if (id == null) "Salvato e sincronizzato." else "Modifiche salvate."; form = null; editingRecord = null }
+                            .onSuccess { data = it; banner = if (id == null) "Salvato e sincronizzato." else "Modifiche salvate."; form = null; editingRecord = null; editingPayment = null }
                             .onFailure { failure ->
                                 uploaded?.let { path -> runCatching { repo.deleteReceipt(active, path) } }
                                 error = failure.message ?: "Salvataggio non riuscito."

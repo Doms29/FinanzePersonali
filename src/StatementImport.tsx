@@ -5,13 +5,13 @@ import { supabase } from './lib/supabase'
 import { errorMessage } from './lib/errorMessage'
 import { formatCurrency } from './lib/currency'
 import type { Currency } from './lib/currency'
-import { SKIP_LABELS, defaultSourceLabel, parseRevolutStatement, suggestCategory } from './lib/revolutImport'
-import type { ImportCandidate, ParsedStatement, SkipReason } from './lib/revolutImport'
+import { SKIP_LABELS, defaultSourceLabel, findRecorded, parseRevolutStatement, suggestCategory } from './lib/revolutImport'
+import type { ImportCandidate, ParsedStatement, RecordedTx, SkipReason } from './lib/revolutImport'
 
 type Account = { id: string; name: string; currency: string }
 type Category = { id: string; name: string; kind: string }
-type ExistingTx = { description: string; category_id: string | null; category: string | null; occurred_on: string; external_id?: string | null }
-type Row = ImportCandidate & { include: boolean; duplicate: boolean; categoryId: string }
+type ExistingTx = RecordedTx & { description: string; category_id: string | null; category: string | null; occurred_on: string; external_id?: string | null }
+type Row = ImportCandidate & { include: boolean; duplicate: boolean; maybe: boolean; categoryId: string }
 
 const LABELS_KEY = 'finanze-personali-source-labels'
 const readLabels = (): Record<string, string> => { try { return JSON.parse(localStorage.getItem(LABELS_KEY) ?? '{}') } catch { return {} } }
@@ -37,17 +37,19 @@ export function StatementImport({ userId, accounts, categories, transactions, on
   const currency: Currency = account?.currency === 'USD' ? 'USD' : 'EUR'
   const existingIds = useMemo(() => new Set(transactions.map(t => t.external_id).filter(Boolean) as string[]), [transactions])
 
-  async function analyse(text: string, cur: Currency) {
+  async function analyse(text: string, cur: Currency, targetId = accountId) {
     setError(''); setParsed(null); setRows([])
     if (!text) return
     try {
       const result = await parseRevolutStatement(text, cur)
       setParsed(result)
+      const recorded = findRecorded(result.candidates.filter(c => !existingIds.has(c.externalId)), transactions, targetId)
       setRows(result.candidates.map(c => {
         const duplicate = existingIds.has(c.externalId)
+        const maybe = recorded.has(c.externalId)
         const suggestion = c.isFee ? null : suggestCategory(c.description, transactions)
         const categoryId = suggestion?.category_id && categories.some(k => k.id === suggestion.category_id && (k.kind === c.type || k.kind === 'both')) ? suggestion.category_id : ''
-        return { ...c, duplicate, include: !duplicate, categoryId }
+        return { ...c, duplicate, maybe, include: !duplicate && !maybe, categoryId }
       }))
     } catch (e) { setError(errorMessage(e)) }
   }
@@ -65,13 +67,14 @@ export function StatementImport({ userId, accounts, categories, transactions, on
   async function changeAccount(id: string) {
     setAccountId(id)
     const next = accounts.find(a => a.id === id)
-    if (fileText) await analyse(fileText, next?.currency === 'USD' ? 'USD' : 'EUR')
+    if (fileText) await analyse(fileText, next?.currency === 'USD' ? 'USD' : 'EUR', id)
   }
 
   const label = (product: string) => (labels[product] ?? defaultSourceLabel(product)).trim().slice(0, 80) || defaultSourceLabel(product)
   const selected = rows.filter(r => r.include && !r.duplicate)
   const total = (type: 'income' | 'expense') => selected.filter(r => r.type === type).reduce((s, r) => s + r.amount, 0)
   const duplicates = rows.filter(r => r.duplicate).length
+  const maybes = rows.filter(r => r.maybe).length
   const skippedEntries = parsed ? (Object.entries(parsed.skipped) as Array<[SkipReason, number]>).filter(([, n]) => n > 0) : []
 
   async function runImport() {
@@ -120,8 +123,9 @@ export function StatementImport({ userId, accounts, categories, transactions, on
         <div><strong>{formatCurrency(total('expense'), currency)}</strong><span>uscite</span></div>
         <div><strong>{parsed.period ? `${dateIt(parsed.period.from)} – ${dateIt(parsed.period.to)}` : '—'}</strong><span>periodo</span></div>
       </div>
-      {(skippedEntries.length > 0 || duplicates > 0) && <ul className="statement-skipped">
+      {(skippedEntries.length > 0 || duplicates > 0 || maybes > 0) && <ul className="statement-skipped">
         {duplicates > 0 && <li><b>{duplicates}</b> già importati in precedenza (saltati)</li>}
+        {maybes > 0 && <li><b>{maybes}</b> forse già presenti, segnati a mano o dalle notifiche: selezionali solo se mancano davvero</li>}
         {skippedEntries.map(([reason, n]) => <li key={reason}><b>{n}</b> {SKIP_LABELS[reason]} (saltati)</li>)}
       </ul>}
       {parsed.products.length > 0 && <div className="statement-labels">
@@ -135,7 +139,7 @@ export function StatementImport({ userId, accounts, categories, transactions, on
           <tbody>{rows.map(r => <tr key={r.externalId} className={r.duplicate ? 'is-duplicate' : !r.include ? 'is-excluded' : ''}>
             <td><input type="checkbox" checked={r.include && !r.duplicate} disabled={r.duplicate} onChange={e => update(r.externalId, { include: e.target.checked })} aria-label={`Importa ${r.description} del ${dateIt(r.date)}`} /></td>
             <td>{dateIt(r.date)}</td>
-            <td><b>{r.description}</b><small>{label(r.product)}{r.duplicate ? ' · già importato' : ''}</small></td>
+            <td><b>{r.description}</b><small>{label(r.product)}{r.duplicate ? ' · già importato' : r.maybe ? ' · forse già presente' : ''}</small></td>
             <td><select value={r.categoryId} disabled={r.duplicate} onChange={e => update(r.externalId, { categoryId: e.target.value })} aria-label={`Categoria di ${r.description}`}>
               <option value="">Senza categoria</option>
               {categories.filter(c => c.kind === r.type || c.kind === 'both').map(c => <option key={c.id} value={c.id}>{c.name}</option>)}

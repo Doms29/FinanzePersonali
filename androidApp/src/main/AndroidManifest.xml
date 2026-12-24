@@ -12,6 +12,13 @@
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.receipts" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/receipt_paths" />
         </provider>
+        <!-- Legge le notifiche di Revolut solo se l'utente dà il permesso nelle impostazioni di Android. -->
+        <service android:name=".RevolutListenerService" android:exported="true" android:label="Finanze Personali · Pagamenti Revolut" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+        <receiver android:name=".PaymentActionReceiver" android:exported="false" />
         <receiver android:name=".SpendingWidgetProvider" android:exported="false" android:label="@string/widget_spending_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

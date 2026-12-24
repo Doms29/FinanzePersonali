@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { defaultSourceLabel, isInternalMove, parseCsv, parseRevolutStatement, suggestCategory } from '../src/lib/revolutImport.ts'
+import { defaultSourceLabel, findRecorded, isInternalMove, parseCsv, parseRevolutStatement, suggestCategory } from '../src/lib/revolutImport.ts'
 
 // Estratto di esempio con dati inventati, nello stesso formato dell'export Revolut.
 const HEADER = 'Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance'
@@ -76,4 +76,19 @@ test('labels the source and suggests categories from history', () => {
   assert.deepEqual(suggestCategory('Amazon', history), { category_id: 'c2', category: 'Regali' })
   assert.equal(suggestCategory('Bar', history), null)
   assert.equal(suggestCategory('Sconosciuto', history), null)
+})
+
+test('flags rows already recorded by hand or from notifications, one movement per row', () => {
+  const row = (externalId, date, amount, type = 'expense') => ({ externalId, date, amount, type })
+  const tx = (occurred_on, amount, extra = {}) => ({ type: 'expense', amount, occurred_on, account_id: 'rev', ...extra })
+  const recorded = [
+    tx('2026-12-24', 1.2, { external_id: 'revolut-notif:abc' }),
+    tx('2026-12-20', 21.96),
+    tx('2026-12-24', 50, { account_id: 'altro' }),
+    tx('2026-12-24', 60, { external_id: 'revolut:def' }),
+    tx('2026-12-24', 70, { is_adjustment: true }),
+  ]
+  const rows = [row('caffe1', '2026-12-24', 1.2), row('caffe2', '2026-12-24', 1.2), row('claude', '2026-12-23', 21.96),
+    row('entrata', '2026-12-20', 21.96, 'income'), row('altro', '2026-12-24', 50), row('importato', '2026-12-24', 60), row('rettifica', '2026-12-24', 70)]
+  assert.deepEqual([...findRecorded(rows, recorded, 'rev')], ['caffe1', 'claude'])
 })
