@@ -416,7 +416,9 @@ function AppRoot() {
                 <X size={17} />
               </button>
             </div>
-            <p className="muted">Aggiungi un importo a “{goalSaving.name}”.</p>
+            <p className="muted">
+              Segna quanto hai messo da parte per “{goalSaving.name}”. Non sposta soldi dai conti e non cambia il saldo.
+            </p>
             <form className="stack-form" onSubmit={saveGoalSaving}>
               <label htmlFor="goal-saving-amount">Importo ({goalSaving.currency ?? 'EUR'})</label>
               <input

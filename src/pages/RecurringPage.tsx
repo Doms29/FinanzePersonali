@@ -1,7 +1,9 @@
 import type { Currency } from '../lib/currency'
 import type { Recurring, TxType } from '../types'
-import { Pencil, RefreshCw, Trash2 } from 'lucide-react'
+import { CheckCheck, Pencil, RefreshCw, Trash2 } from 'lucide-react'
+import { SettleRecurringDialog } from '../components/SettleRecurringDialog'
 import { dateLabel, emptyRecurring, kindLabel } from '../lib/format'
+import { settleLabel } from '../lib/recurringSettlement'
 import { useFinance } from '../state/FinanceContext'
 
 export function RecurringPage() {
@@ -19,6 +21,9 @@ export function RecurringPage() {
     editRecurring,
     deleteRecurring,
     generateDue,
+    settlingRule,
+    setSettlingRule,
+    settleRecurring,
   } = useFinance()
   return (
     <>
@@ -28,12 +33,12 @@ export function RecurringPage() {
             <p className="eyebrow">PIANIFICAZIONE</p>
             <h1>Movimenti ricorrenti</h1>
             <p className="muted">
-              Regole settimanali, mensili o annuali con intervallo personalizzabile. I movimenti vengono creati quando
-              generi le ricorrenze.
+              Stipendio, affitto, abbonamenti: vengono aggiunti da soli ai movimenti nel giorno previsto. Se qualcosa
+              arriva prima, usa “Già ricevuto” o “Già pagato” e non verrà contato due volte.
             </p>
           </div>
           <button className="primary" onClick={() => void generateDue()} disabled={busy}>
-            <RefreshCw size={16} /> Genera ricorrenze
+            <RefreshCw size={16} /> Controlla ora
           </button>
         </div>
         <div className="two-column">
@@ -155,7 +160,7 @@ export function RecurringPage() {
                 </div>
               </div>
               <div className="field">
-                <label>Prossima ricorrenza</label>
+                <label>Prossima data</label>
                 <input
                   type="date"
                   required
@@ -166,7 +171,7 @@ export function RecurringPage() {
               <div className="form-grid">
                 {recForm.frequency !== 'weekly' && (
                   <div className="field">
-                    <label>Giorno del mese</label>
+                    <label>Giorno abituale del mese</label>
                     <input
                       type="number"
                       min="1"
@@ -185,13 +190,19 @@ export function RecurringPage() {
                   />
                 </div>
               </div>
+              <p className="muted">
+                {recForm.frequency === 'weekly'
+                  ? 'La “Prossima data” è il giorno del prossimo movimento; i successivi si calcolano da lì.'
+                  : 'La “Prossima data” vale solo per la prossima volta; dopo si usa il “Giorno abituale”.'}
+                {editingRec ? ' Le modifiche valgono dalle prossime volte: i movimenti già registrati non cambiano.' : ''}
+              </p>
               <label className="check-label">
                 <input
                   type="checkbox"
                   checked={recForm.active}
                   onChange={e => setRecForm({ ...recForm, active: e.target.checked })}
                 />{' '}
-                Regola attiva
+                Attiva (se la togli, la ricorrenza va in pausa)
               </label>
               <div className="form-actions">
                 <button className="primary" disabled={busy}>
@@ -219,7 +230,10 @@ export function RecurringPage() {
             {recurring.map(r => (
               <div className="management-row" key={r.id}>
                 <div className="grow">
-                  <b>{r.description}</b>
+                  <b>
+                    {r.description}
+                    {!r.active && <span className="scheduled-pill paused-pill">In pausa</span>}
+                  </b>
                   <small>
                     {kindLabel(r.type)} ·{' '}
                     {r.frequency === 'weekly'
@@ -227,17 +241,28 @@ export function RecurringPage() {
                       : r.frequency === 'monthly'
                         ? `Ogni ${r.interval_count ?? 1} mes${(r.interval_count ?? 1) === 1 ? 'e' : 'i'}`
                         : `Ogni ${r.interval_count ?? 1} ann${(r.interval_count ?? 1) === 1 ? 'o' : 'i'}`}{' '}
-                    · Prossima ricorrenza: {dateLabel(r.next_due)}
+                    {r.active ? `· Prossima data: ${dateLabel(r.next_due)}` : ''}
                   </small>
                   <small>
                     {r.category ?? 'Senza categoria'} ·{' '}
                     {accounts.find(a => a.id === r.account_id)?.name ?? 'Nessun conto'}
                   </small>
                 </div>
-                <strong className={r.type === 'income' ? 'green' : 'red'}>
+                <strong className={r.type === 'income' ? 'green' : r.type === 'expense' ? 'red' : 'neutral'}>
+                  {r.type === 'income' ? '+' : r.type === 'expense' ? '−' : '↔ '}
                   {formatAmount(Number(r.amount), accountCurrency(r.account_id, r.currency))}
                 </strong>
                 <div className="row-actions">
+                  {r.active && (
+                    <button
+                      className="secondary settle-button"
+                      onClick={() => setSettlingRule(r)}
+                      disabled={busy}
+                      aria-label={`${settleLabel(r.type)}: ${r.description}`}
+                    >
+                      <CheckCheck size={15} /> {settleLabel(r.type)}
+                    </button>
+                  )}
                   <button
                     className="icon-btn"
                     onClick={() => editRecurring(r)}
@@ -259,6 +284,15 @@ export function RecurringPage() {
           </div>
         </div>
       </section>
+      {settlingRule && (
+        <SettleRecurringDialog
+          key={settlingRule.id + settlingRule.next_due}
+          rule={settlingRule}
+          busy={busy}
+          onClose={() => setSettlingRule(null)}
+          onSave={settleRecurring}
+        />
+      )}
     </>
   )
 }

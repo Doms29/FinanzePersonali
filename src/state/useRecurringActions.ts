@@ -1,7 +1,8 @@
 import type { FormEvent } from 'react'
 import type { Recurring, TxType } from '../types'
+import type { SettleChoice } from '../components/SettleRecurringDialog'
 import type { ActionContext } from './useFinanceData'
-import { emptyRecurring, monthNow, today } from '../lib/format'
+import { dateLabel, emptyRecurring, today } from '../lib/format'
 import { errorMessage } from '../lib/errorMessage'
 import { supabase } from '../lib/supabase'
 import { useEffect, useRef, useState } from 'react'
@@ -13,6 +14,7 @@ export function useRecurringActions({ session, messages, data }: ActionContext) 
   const autoGenerationDone = useRef(false)
   const [recForm, setRecForm] = useState(emptyRecurring())
   const [editingRec, setEditingRec] = useState<string | null>(null)
+  const [settlingRule, setSettlingRule] = useState<Recurring | null>(null)
 
   async function ensureCategory(name: string, kind: TxType) {
     if (!supabase || !session || !name.trim()) return
@@ -75,33 +77,10 @@ export function useRecurringActions({ session, messages, data }: ActionContext) 
         ? await supabase.from('recurring_rules').update(payload).eq('id', editingRec)
         : await supabase.from('recurring_rules').insert({ ...payload, user_id: session.user.id })
       if (result.error) throw result.error
-      if (editingRec && recForm.frequency === 'monthly' && Number(recForm.interval_count) === 1) {
-        const [year, month] = monthNow().split('-').map(Number)
-        const lastDay = new Date(year, month, 0).getDate()
-        const txDate = `${monthNow()}-${String(Math.min(Number(recForm.day_of_month) || 1, lastDay)).padStart(2, '0')}`
-        const firstDay = `${monthNow()}-01`
-        const nextMonthDate = new Date(year, month, 1)
-        const afterMonth = `${nextMonthDate.getFullYear()}-${String(nextMonthDate.getMonth() + 1).padStart(2, '0')}-01`
-        const sync = await supabase
-          .from('transactions')
-          .update({
-            description: payload.description,
-            amount: payload.amount,
-            currency: payload.currency,
-            type: payload.type,
-            category: payload.category,
-            account_id: payload.account_id,
-            to_account_id: payload.to_account_id,
-            occurred_on: txDate,
-          })
-          .eq('recurring_rule_id', editingRec)
-          .gte('occurred_on', firstDay)
-          .lt('occurred_on', afterMonth)
-        if (sync.error) throw sync.error
-      }
+      // I movimenti già registrati non si toccano: la modifica vale dalle prossime volte.
       setRecForm(emptyRecurring())
       setEditingRec(null)
-      setNotice('Ricorrenza salvata.')
+      setNotice(editingRec ? 'Ricorrenza salvata: vale dalle prossime volte.' : 'Ricorrenza salvata.')
       await loadAll()
     } catch (e) {
       setError(errorMessage(e))
@@ -141,6 +120,33 @@ export function useRecurringActions({ session, messages, data }: ActionContext) 
       await loadAll()
     }
   }
+  /**
+   * "Già ricevuto / Già pagato": il server crea il movimento (o lo salta) e passa alla data successiva.
+   * La data prevista fa da controllo: se è già stata gestita altrove, il server si ferma.
+   */
+  async function settleRecurring(rule: Recurring, choice: SettleChoice) {
+    if (!supabase || !session) return
+    setBusy(true)
+    setError('')
+    try {
+      const { data, error } = await supabase.rpc('settle_recurring_occurrence', {
+        p_rule_id: rule.id,
+        p_due: rule.next_due,
+        p_record: choice.record,
+        p_date: choice.record ? choice.date : null,
+        p_amount: choice.record ? choice.amount : null,
+      })
+      if (error) throw error
+      setSettlingRule(null)
+      const done = choice.record ? 'movimento aggiunto' : 'questa volta non verrà aggiunto'
+      setNotice(
+        `${rule.description}: ${done}. ${data ? `Prossima data: ${dateLabel(String(data))}.` : 'La ricorrenza è finita.'}`,
+      )
+      await loadAll()
+    } finally {
+      setBusy(false)
+    }
+  }
   async function generateDue() {
     if (!supabase || !session) return
     setBusy(true)
@@ -158,9 +164,11 @@ export function useRecurringActions({ session, messages, data }: ActionContext) 
         if (created === 0) break
       }
       setNotice(
-        generated
-          ? `Generati ${generated} movimenti ricorrenti.`
-          : 'Non ci sono movimenti ricorrenti da generare oggi.',
+        generated === 0
+          ? 'Tutto aggiornato: oggi non c’è nessuna ricorrenza da aggiungere.'
+          : generated === 1
+            ? 'Aggiunto 1 movimento ricorrente.'
+            : `Aggiunti ${generated} movimenti ricorrenti.`,
       )
       await loadAll()
     } catch (e) {
@@ -187,5 +195,8 @@ export function useRecurringActions({ session, messages, data }: ActionContext) 
     editRecurring,
     deleteRecurring,
     generateDue,
+    settlingRule,
+    setSettlingRule,
+    settleRecurring,
   }
 }

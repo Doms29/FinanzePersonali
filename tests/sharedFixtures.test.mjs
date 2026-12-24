@@ -9,6 +9,7 @@ import { calculateSpendingAllowance } from '../src/lib/spendingAllowance.ts'
 import { formatCurrency } from '../src/lib/currency.ts'
 import { emptyTxFilters, filterTransactions } from '../src/lib/transactionFilters.ts'
 import { balanceDifference, parseBalance } from '../src/lib/balanceAdjustment.ts'
+import { upcomingRules } from '../src/lib/recurringSettlement.ts'
 import { splitParts } from '../src/lib/splits.ts'
 
 const load = name => JSON.parse(readFileSync(new URL(`../shared-tests/${name}`, import.meta.url), 'utf8'))
@@ -87,3 +88,8 @@ for (const c of load('spending-allowance.json').cases) {
     assert.equal(result.nextIncomeDate, c.expected.nextIncomeDate)
   })
 }
+
+test('[condiviso] Allinea saldo: ricorrenze in arrivo sul conto', () => {
+  const c = load('upcoming-rules.json')
+  assert.deepEqual(upcomingRules(c.recurring, c.account, c.today).map(r => r.id), c.expected)
+})

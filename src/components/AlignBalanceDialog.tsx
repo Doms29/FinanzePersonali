@@ -1,21 +1,25 @@
 import type { FormEvent } from 'react'
-import type { Account } from '../types'
+import type { Account, Recurring } from '../types'
 import { X } from 'lucide-react'
 import { balanceDifference, parseBalance } from '../lib/balanceAdjustment'
 import { errorMessage } from '../lib/errorMessage'
-import { euro } from '../lib/format'
+import { dateLabel, euro } from '../lib/format'
+import { settleLabel } from '../lib/recurringSettlement'
 import { useEffect, useRef, useState } from 'react'
 
 /** Finestra "Allinea saldo": si scrive il saldo reale e si vede la differenza prima di confermare. */
 export function AlignBalanceDialog({
   account,
   balance,
+  upcoming,
   busy,
   onClose,
   onSave,
 }: {
   account: Account
   balance: number
+  /** Ricorrenze del conto in arrivo: potrebbero essere già comprese nel saldo reale. */
+  upcoming: Recurring[]
   busy: boolean
   onClose: () => void
   onSave: (account: Account, actual: number) => Promise<void>
@@ -101,6 +105,18 @@ export function AlignBalanceDialog({
                 ? 'Il saldo è già corretto.'
                 : `Differenza: ${difference > 0 ? '+' : '−'}${euro(Math.abs(difference), account.currency)}`}
           </p>
+          {upcoming.length > 0 && (
+            <div className="notice-card align-upcoming">
+              <b>In arrivo su questo conto</b>
+              {upcoming.map(r => (
+                <p key={r.id}>
+                  {r.description}, {euro(Number(r.amount), account.currency)}, il {dateLabel(r.next_due)}. Se è già nel
+                  saldo che scrivi, poi vai in Ricorrenze e tocca “{settleLabel(r.type)}” → “Sì, è già nel mio saldo”:
+                  così non verrà contato due volte.
+                </p>
+              ))}
+            </div>
+          )}
           {error && (
             <p className="error" role="alert">
               {error}

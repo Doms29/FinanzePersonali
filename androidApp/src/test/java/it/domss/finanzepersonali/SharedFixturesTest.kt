@@ -29,6 +29,12 @@ class SharedFixturesTest {
         assertEquals(label, expected, actual!!, 1e-6)
     }
 
+    @Test fun upcomingRulesForAlignBalance() {
+        val c = JsonParser.parseString(listOf(File("../shared-tests/upcoming-rules.json"), File("shared-tests/upcoming-rules.json")).first { it.exists() }.readText()).asJsonObject
+        val actual = upcomingRules(c.get("recurring").objects(), c.str("account")!!, LocalDate.parse(c.str("today")))
+        assertEquals(c.getAsJsonArray("expected").map { it.asString }, actual.map { it.s("id") })
+    }
+
     @Test fun recurringDates() {
         for (c in load("recurring-dates.json")) {
             val actual = nextRecurringDate(LocalDate.parse(c.str("from")), c.str("frequency")!!, c.int("day"), c.int("interval"))

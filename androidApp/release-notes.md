@@ -1,2 +1,4 @@
-- Nuovo pulsante Allinea saldo in ogni conto: scrivi quanti soldi hai davvero (in banca o in contanti) e l'app registra la differenza.
-- La rettifica compare tra i movimenti ma non conta in entrate, uscite e budget; se sbagli, puoi eliminarla.
+- Stipendio arrivato prima? In Altro → Ricorrenze tocca Già ricevuto: puoi aggiungerlo subito con data e importo reali, oppure dire che è già nel saldo. Non verrà contato due volte e la prossima data non cambia. Vale anche per le uscite (Già pagato).
+- Allinea saldo ti avvisa se sul conto sta per arrivare una ricorrenza.
+- Modificare una ricorrenza non cambia più i movimenti già registrati.
+- Scritte più chiare: prossime entrate e uscite con gli importi, ricorrenze in pausa, categorie in italiano.

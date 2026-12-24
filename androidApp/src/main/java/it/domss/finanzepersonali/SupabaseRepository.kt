@@ -12,7 +12,6 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.Base64
 import java.util.concurrent.TimeUnit
-import java.time.LocalDate
 import java.time.YearMonth
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -158,11 +157,13 @@ class SupabaseRepository(context: Context) {
         call("/rest/v1/$table?id=eq.$id", "PATCH", validSession(session).accessToken, values, mapOf("Prefer" to "return=minimal"))
     }
 
-    suspend fun updateCurrentMonthRecurringMovement(session: CloudSession, recurringId: String, values: JsonObject) {
-        val monthStart = LocalDate.now().withDayOfMonth(1)
-        val monthAfter = monthStart.plusMonths(1)
-        call("/rest/v1/transactions?recurring_rule_id=eq.$recurringId&occurred_on=gte.$monthStart&occurred_on=lt.$monthAfter", "PATCH", validSession(session).accessToken, values, mapOf("Prefer" to "return=minimal"))
-    }
+    /**
+     * "Già ricevuto / Già pagato": il server aggiunge il movimento (o lo salta) e passa alla data successiva.
+     * Restituisce la nuova data prevista, null se la ricorrenza è finita.
+     */
+    internal suspend fun settleRecurring(session: CloudSession, rule: JsonObject, choice: SettleChoice): String? =
+        call("/rest/v1/rpc/settle_recurring_occurrence", "POST", validSession(session).accessToken, settlePayload(rule, choice))
+            .trim().trim('"').takeUnless { it.isEmpty() || it == "null" }
 
     suspend fun delete(session: CloudSession, table: String, id: String) {
         call("/rest/v1/$table?id=eq.$id", "DELETE", validSession(session).accessToken)

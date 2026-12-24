@@ -1,0 +1,15 @@
+{
+  "description": "\"Allinea saldo\": ricorrenze attive del conto previste nei prossimi 10 giorni (oggi escluso), dalla più vicina.",
+  "today": "2026-12-24",
+  "account": "a1",
+  "recurring": [
+    { "id": "limite", "active": true, "next_due": "2027-01-03", "account_id": "a1", "to_account_id": null },
+    { "id": "oltre", "active": true, "next_due": "2027-01-04", "account_id": "a1", "to_account_id": null },
+    { "id": "stipendio", "active": true, "next_due": "2026-12-27", "account_id": "a1", "to_account_id": null },
+    { "id": "oggi", "active": true, "next_due": "2026-12-24", "account_id": "a1", "to_account_id": null },
+    { "id": "pausa", "active": false, "next_due": "2026-12-26", "account_id": "a1", "to_account_id": null },
+    { "id": "altro-conto", "active": true, "next_due": "2026-12-26", "account_id": "a2", "to_account_id": null },
+    { "id": "giroconto", "active": true, "next_due": "2026-12-28", "account_id": "a2", "to_account_id": "a1" }
+  ],
+  "expected": ["stipendio", "giroconto", "limite"]
+}

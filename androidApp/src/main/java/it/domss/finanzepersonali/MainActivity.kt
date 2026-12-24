@@ -83,6 +83,8 @@ internal fun FinanceApp(repo: SupabaseRepository) {
         val onboardingPrefs = remember { context.getSharedPreferences("finance_onboarding", 0) }
         var aligningAccount by remember { mutableStateOf<JsonObject?>(null) }
         var alignError by remember { mutableStateOf("") }
+        var settlingRule by remember { mutableStateOf<JsonObject?>(null) }
+        var settleError by remember { mutableStateOf("") }
         var savingGoal by remember { mutableStateOf<JsonObject?>(null) }
         var savingAmount by remember { mutableStateOf("") }
         var displayCurrency by remember { mutableStateOf(context.getSharedPreferences("finance_display", 0).getString("currency", "EUR") ?: "EUR") }
@@ -299,7 +301,7 @@ internal fun FinanceApp(repo: SupabaseRepository) {
                             "Panoramica" -> Dashboard(data, computed, displayCurrency, hasUnavailableFx, Modifier.weight(1f), onOpen = { page = it }, onRefresh = { refresh() }, budgets = budgetLines)
                             "Movimenti" -> MovementList(data, movementFilters, { movementFilters = it }, Modifier.weight(1f), onEdit = { editingRecord = it; form = "Movimenti" }, onDelete = { deleteMovement(it) }, onReceipt = { showReceipt(it.s("receipt_path"), it.s("description")) })
                             "Conti" -> AccountList(data, Modifier.weight(1f), onAlign = { alignError = ""; aligningAccount = it }, onEdit = { editingRecord = it; form = "Conti" }, onDelete = { pendingDelete = DeleteTarget("accounts", it) })
-                            else -> OtherPages(page, data, displayCurrency, fxQuote, hasUnavailableFx, Modifier.weight(1f), onPage = { page = it }, onAddSaving = { savingGoal = it; savingAmount = "" }, onEdit = { table, item -> editingRecord = item; form = when (table) { "recurring_rules" -> "Ricorrenze"; "savings_goals" -> "Obiettivi"; "budgets" -> "Budget"; else -> "Categorie" } }, onDelete = { table, item -> pendingDelete = DeleteTarget(table, item) }, onAccentChange = { hex -> accentHexSetting = hex; accentPrefs.edit().putString("accent_hex", hex).apply(); SpendingWidget.render(context) }, biometricEnabled = biometricEnabled, onBiometricChange = { setBiometric(it) }, budgetLines = budgetLines, onRestartTour = { tourStep = 0 })
+                            else -> OtherPages(page, data, displayCurrency, fxQuote, hasUnavailableFx, Modifier.weight(1f), onPage = { page = it }, onAddSaving = { savingGoal = it; savingAmount = "" }, onEdit = { table, item -> editingRecord = item; form = when (table) { "recurring_rules" -> "Ricorrenze"; "savings_goals" -> "Obiettivi"; "budgets" -> "Budget"; else -> "Categorie" } }, onDelete = { table, item -> pendingDelete = DeleteTarget(table, item) }, onAccentChange = { hex -> accentHexSetting = hex; accentPrefs.edit().putString("accent_hex", hex).apply(); SpendingWidget.render(context) }, biometricEnabled = biometricEnabled, onBiometricChange = { setBiometric(it) }, budgetLines = budgetLines, onRestartTour = { tourStep = 0 }, onSettle = { settleError = ""; settlingRule = it })
                         }
                     }
                 }
@@ -326,12 +328,7 @@ internal fun FinanceApp(repo: SupabaseRepository) {
                             if (id == null) repo.insert(active, table, values)
                             else {
                                 repo.update(active, table, id, values)
-                                if (table == "recurring_rules") {
-                                    val movementType = values.s("type")
-                                    val categoryName = values.s("category").ifBlank { null }.takeIf { movementType != "transfer" }
-                                    val categoryId = data.categories.firstOrNull { it.s("name").equals(categoryName, true) && it.s("kind") in listOf(movementType, "both") }?.s("id")
-                                    repo.updateCurrentMonthRecurringMovement(active, id, json("description" to values.s("description"), "amount" to values.d("amount"), "type" to movementType, "currency" to values.s("currency", "EUR"), "category" to categoryName, "category_id" to categoryId, "account_id" to values.s("account_id").ifBlank { null }, "to_account_id" to values.s("to_account_id").ifBlank { null }))
-                                }
+                                // Ricorrenze: i movimenti già registrati non si toccano, la modifica vale dalle prossime volte.
                             }
                             // Il file sostituito o rimosso non serve più.
                             if (oldReceipt != null && receipt.changed) runCatching { repo.deleteReceipt(active, oldReceipt) }
@@ -383,10 +380,26 @@ internal fun FinanceApp(repo: SupabaseRepository) {
                         }
                     })
                 }
+                settlingRule?.let { rule ->
+                    SettleRecurringDialog(data, rule, loading, settleError, onDismiss = { settlingRule = null }, onSave = { choice ->
+                        val active = session ?: return@SettleRecurringDialog
+                        scope.launch {
+                            loading = true; settleError = ""
+                            runCatching { repo.settleRecurring(active, rule, choice) }
+                                .onSuccess { next ->
+                                    settlingRule = null; banner = settleMessage(rule, choice, next)
+                                    // Il salvataggio è riuscito: se fallisce solo la rilettura, non va ripetuto.
+                                    runCatching { repo.load(active) }.onSuccess { data = it }.onFailure { error = "Salvato, ma i dati non sono aggiornati: tocca Sincronizza." }
+                                }
+                                .onFailure { settleError = it.message ?: "Salvataggio non riuscito." }
+                            loading = false
+                        }
+                    })
+                }
                 if (savingGoal != null) AlertDialog(
                     onDismissRequest = { savingGoal = null }, containerColor = Panel,
                     title = { Text("Aggiungi ai risparmi") },
-                    text = { OutlinedTextField(savingAmount, { savingAmount = it }, Modifier.fillMaxWidth(), label = { Text("Quota da accantonare") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true) },
+                    text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { Text("Segna quanto hai messo da parte. Non sposta soldi dai conti e non cambia il saldo.", color = Muted, fontSize = 13.sp); OutlinedTextField(savingAmount, { savingAmount = it }, Modifier.fillMaxWidth(), label = { Text("Quota da accantonare") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true) } },
                     confirmButton = { TextButton(onClick = {
                         val goal = savingGoal ?: return@TextButton
                         val amount = savingAmount.replace(',', '.').toDoubleOrNull()

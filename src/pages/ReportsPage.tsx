@@ -48,7 +48,7 @@ export function ReportsPage() {
         </section>
         <div className="panel report-panel">
           <div className="panel-head">
-            <h2>Saldo per categoria</h2>
+            <h2>Entrate e uscite per categoria</h2>
             <span className="muted">Entrate positive, uscite negative</span>
           </div>
           {hasUnavailableFx ? (

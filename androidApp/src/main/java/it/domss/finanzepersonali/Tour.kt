@@ -46,7 +46,7 @@ internal val ANDROID_TOUR: List<TourStep> = listOf(
     TourStep("Movimenti", "nav:Movimenti", "Movimenti",
         "Tutto ciò che entra ed esce, con ricerca e filtri. Puoi allegare la foto dello scontrino, dividere una spesa su più categorie e, se elimini per errore, toccare Annulla."),
     TourStep("Panoramica", "allowance", "Puoi spendere",
-        "Quanto puoi spendere fino al prossimo stipendio, tolte le uscite già previste. Per calcolarlo bene aggiungi lo stipendio tra le Ricorrenze."),
+        "Quanto puoi spendere fino alla prossima entrata prevista (di solito lo stipendio), tolte le uscite già previste. Aggiungi lo stipendio tra le Ricorrenze: se arriva prima, tocca Già ricevuto."),
     TourStep("Altro", "nav:Altro", "Tutto il resto",
         "Ricorrenze (stipendio, affitto, abbonamenti), Budget per categoria, Report con i grafici, Scadenze, Obiettivi e Categorie."),
     TourStep("Altro", "settings:security", "Sicurezza e avvisi",

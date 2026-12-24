@@ -13,6 +13,7 @@ type AllowanceTransaction = {
 export type SpendingAllowance = {
   amount: number
   nextIncomeDate: string
+  nextIncomeDescription: string
   reservedExpenses: number
 }
 
@@ -31,11 +32,11 @@ export function calculateSpendingAllowance(
   const firstMonth = asOfDate.slice(0, 7)
   const lastMonth = monthAfter(firstMonth, 12)
   const endDate = `${lastMonth}-01`
-  const items: Array<{ date: string; amount: number; type: 'income' | 'expense' }> = []
+  const items: Array<{ date: string; description: string; amount: number; type: 'income' | 'expense' }> = []
 
   for (const transaction of transactions) {
     if (transaction.occurred_on <= asOfDate || transaction.occurred_on >= endDate || transaction.type === 'transfer') continue
-    items.push({ date: transaction.occurred_on, amount: Number(transaction.amount), type: transaction.type })
+    items.push({ date: transaction.occurred_on, description: transaction.description, amount: Number(transaction.amount), type: transaction.type })
   }
 
   for (const rule of rules) {
@@ -44,7 +45,7 @@ export function calculateSpendingAllowance(
       for (const date of recurringDatesInMonth(rule, monthAfter(firstMonth, offset))) {
         if (date <= asOfDate || date >= endDate) continue
         if (transactions.some(transaction => transaction.recurring_rule_id === rule.id && transaction.occurred_on === date)) continue
-        items.push({ date, amount: Number(rule.amount), type: rule.type })
+        items.push({ date, description: rule.description, amount: Number(rule.amount), type: rule.type })
       }
     }
   }
@@ -63,6 +64,7 @@ export function calculateSpendingAllowance(
   return {
     amount: (Math.round(Number(currentBalance) * 100) - reservedExpenseCents) / 100,
     nextIncomeDate: nextIncome.date,
+    nextIncomeDescription: nextIncome.description,
     reservedExpenses,
   }
 }

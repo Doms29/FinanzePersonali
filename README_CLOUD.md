@@ -51,6 +51,13 @@ Stato del progetto configurato: `0001_initial_schema.sql` è già stata eseguita
 - Chiamata da un utente lavora solo sui suoi dati (`SECURITY INVOKER` + RLS); chiamata dal job elabora tutti gli utenti. Massimo 36 movimenti per regola a chiamata; l'indice `transactions_recurring_once_uidx` impedisce i doppioni.
 - Il calcolo delle date (`recurring_next_date`) coincide con `src/lib/recurringDates.ts` e `RecurringDates.kt`, che restano per le previsioni e il calendario.
 
+## Ricorrenze arrivate in anticipo ("Già ricevuto / Già pagato")
+- Migrazione `20261224150000_settle_recurring_occurrence.sql`: funzione `settle_recurring_occurrence()`. Va eseguita **prima** di pubblicare sito e app.
+- Dalla ricorrenza si sceglie se aggiungere subito il movimento (data e importo reali) o solo saltare questa volta perché è già nel saldo. `next_due` passa alla data successiva calcolata da quella prevista, quindi il giorno abituale non cambia.
+- Il client invia la data prevista che sta mostrando (`p_due`): se è già stata gestita (doppio tocco, altro dispositivo, job orario) il server rifiuta e non crea doppioni.
+- Modificare una ricorrenza non cambia più i movimenti già registrati.
+- "Allinea saldo" avvisa se sul conto è prevista una ricorrenza entro 10 giorni (`src/lib/recurringSettlement.ts`, `RecurringSettlement.kt`, casi in `shared-tests/upcoming-rules.json`).
+
 ## Foto degli scontrini
 - Migrazione `20261211090000_receipt_photos.sql`: colonna `transactions.receipt_path` e bucket Storage privato `receipts` (5 MB, solo immagini). Ogni utente legge e scrive solo nella cartella `<user_id>/`.
 - Sito (`src/lib/receipts.ts`) e Android (`Receipts.kt`) riducono la foto a 1600 px in JPEG prima di caricarla (senza dati EXIF/GPS); la foto si vede con un link firmato di 2 minuti (sito) o scaricandola con la sessione (Android).

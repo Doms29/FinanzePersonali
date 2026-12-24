@@ -1,7 +1,9 @@
 package it.domss.finanzepersonali
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -80,7 +82,7 @@ internal fun AlignBalanceDialog(data: FinanceData, account: JsonObject, busy: Bo
         onDismissRequest = { if (!busy) onDismiss() }, containerColor = Panel,
         title = { Text("Allinea saldo · ${account.s("name")}", fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Per l’app hai ${money(balance, currency)}. Scrivi quanto hai davvero: la differenza viene registrata come rettifica e non conta in entrate, uscite e budget.", color = Muted, fontSize = 13.sp)
                 OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("Saldo reale di oggi ($currency)") }, placeholder = { Text("Es. 1.240,50") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text), isError = text.isNotBlank() && actual == null, singleLine = true)
                 Text(when {
@@ -89,6 +91,9 @@ internal fun AlignBalanceDialog(data: FinanceData, account: JsonObject, busy: Bo
                     difference == 0.0 -> "Il saldo è già corretto."
                     else -> "Differenza: ${if (difference > 0) "+" else "−"}${money(abs(difference), currency)}"
                 }, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                upcomingRules(data.recurring, account.s("id")).forEach { rule ->
+                    Text("In arrivo: ${rule.s("description")}, ${money(rule.d("amount"), currency)}, il ${formatDate(rule.s("next_due"))}. Se è già nel saldo che scrivi, poi vai in Altro → Ricorrenze e tocca “${settleLabel(rule.s("type"))}” → “Sì, è già nel mio saldo”: così non verrà contato due volte.", color = Color(0xFFFFD08A), fontSize = 13.sp)
+                }
                 if (error.isNotBlank()) Text(error, color = Color(0xFFFF8288), fontSize = 13.sp)
             }
         },

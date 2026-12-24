@@ -36,7 +36,7 @@ export function OverviewPage() {
         <section className="welcome">
           <div>
             <p className="eyebrow">PANORAMICA</p>
-            <h1>Buonasera.</h1>
+            <h1>Ciao.</h1>
             <p className="muted">Ecco la situazione dei tuoi movimenti.</p>
           </div>
           <span className="cloud-status">Dati sincronizzati</span>
@@ -48,7 +48,7 @@ export function OverviewPage() {
         <section className="stats">
           <article className="stat balance">
             <div className="stat-head">
-              <span>Disponibilità attuale</span>
+              <span>Saldo totale di oggi</span>
               <Wallet size={19} />
             </div>
             <strong>{hasUnavailableFx ? '—' : euro(stats.balance, displayCurrency)}</strong>
@@ -82,7 +82,10 @@ export function OverviewPage() {
                 <div>
                   <p className="eyebrow">PER LE SPESE QUOTIDIANE</p>
                   <h2>Puoi spendere</h2>
-                  <p>Fino al prossimo stipendio, previsto il {dateLabel(spendingAllowance.nextIncomeDate)}.</p>
+                  <p>
+                    Fino alla prossima entrata prevista: {spendingAllowance.nextIncomeDescription || 'entrata'}, il{' '}
+                    {dateLabel(spendingAllowance.nextIncomeDate)}.
+                  </p>
                 </div>
                 <strong>
                   {spendingAllowance.amount < 0
@@ -91,7 +94,7 @@ export function OverviewPage() {
                 </strong>
                 <small>
                   {spendingAllowance.amount < 0
-                    ? 'Le scadenze previste superano il saldo attuale.'
+                    ? 'Le scadenze previste superano il saldo di oggi.'
                     : 'Dopo aver messo da parte le uscite previste fino a quella data.'}
                 </small>
               </div>
@@ -108,7 +111,7 @@ export function OverviewPage() {
             </div>
             <div className="forecast-summary">
               <span>
-                Saldo attuale <b>{euro(forecast.currentBalance, displayCurrency)}</b>
+                Saldo totale di oggi <b>{euro(forecast.currentBalance, displayCurrency)}</b>
               </span>
               <span>
                 Entrate previste <b className="green">+{euro(forecast.projectedIncome, displayCurrency)}</b>
@@ -220,8 +223,8 @@ export function OverviewPage() {
           <div className="panel">
             <div className="panel-head">
               <div>
-                <p className="eyebrow">IN SCADENZA</p>
-                <h2>Ricorrenze</h2>
+                <p className="eyebrow">RICORRENZE</p>
+                <h2>Prossime entrate e uscite</h2>
               </div>
               <button className="text-button" onClick={() => setTab('recurring')}>
                 Gestisci
@@ -238,8 +241,8 @@ export function OverviewPage() {
                       {dateLabel(r.next_due)} · {r.category ?? 'Senza categoria'}
                     </small>
                   </div>
-                  <strong className={r.type === 'income' ? 'green' : 'red'}>
-                    {r.type === 'income' ? '+' : '−'}
+                  <strong className={r.type === 'income' ? 'green' : r.type === 'expense' ? 'red' : 'neutral'}>
+                    {r.type === 'income' ? '+' : r.type === 'expense' ? '−' : '↔ '}
                     {formatAmount(Number(r.amount), accountCurrency(r.account_id, r.currency))}
                   </strong>
                 </div>
@@ -252,7 +255,7 @@ export function OverviewPage() {
               onClick={() => void generateDue()}
               disabled={busy || !recurring.some(r => r.active && r.next_due <= today())}
             >
-              Genera movimenti ricorrenti
+              Controlla ora
             </button>
           </div>
           <div className="panel">

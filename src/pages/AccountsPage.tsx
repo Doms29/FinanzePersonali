@@ -3,12 +3,14 @@ import { AlignBalanceDialog } from '../components/AlignBalanceDialog'
 import { Pencil, Scale, Trash2, WalletCards } from 'lucide-react'
 import { calculateAccountBalance } from '../lib/accountBalance'
 import { euro, today } from '../lib/format'
+import { upcomingRules } from '../lib/recurringSettlement'
 import { useFinance } from '../state/FinanceContext'
 
 export function AccountsPage() {
   const {
     accounts,
     transactions,
+    recurring,
     busy,
     accountForm,
     setAccountForm,
@@ -138,6 +140,7 @@ export function AccountsPage() {
         <AlignBalanceDialog
           account={aligningAccount}
           balance={calculateAccountBalance(aligningAccount.id, aligningAccount.opening_balance, transactions, today())}
+          upcoming={upcomingRules(recurring, aligningAccount.id, today())}
           busy={busy}
           onClose={() => setAligningAccount(null)}
           onSave={alignBalance}
