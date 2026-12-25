@@ -128,6 +128,7 @@ class RevolutListenerService : NotificationListenerService() {
                 }.getOrNull()
             }
             if (inbox.find(event.id)?.status == PaymentStatus.PENDING) PaymentNotifications.ask(applicationContext, event, proposal)
+            FinanceWidgets.refreshNow(applicationContext)
         }
     }
 }
@@ -207,11 +208,7 @@ class PaymentActionReceiver : BroadcastReceiver() {
             PaymentNotifications.ACTION_IGNORE -> { inbox.mark(id, PaymentStatus.IGNORED); PaymentNotifications.dismiss(context, id) }
             PaymentNotifications.ACTION_ADD -> {
                 PaymentNotifications.update(context, event, paymentTitle(event), "Sto salvando… Senza internet lo farò appena torna la connessione.")
-                val request = OneTimeWorkRequestBuilder<AddPaymentWorker>()
-                    .setInputData(workDataOf(PaymentNotifications.EXTRA_ID to id, PaymentNotifications.EXTRA_RULE to intent.getStringExtra(PaymentNotifications.EXTRA_RULE), PaymentNotifications.EXTRA_DUE to intent.getStringExtra(PaymentNotifications.EXTRA_DUE)))
-                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.SECONDS).build()
-                WorkManager.getInstance(context).enqueueUniqueWork("payment-$id", ExistingWorkPolicy.KEEP, request)
+                AddPaymentWorker.enqueue(context, id, intent.getStringExtra(PaymentNotifications.EXTRA_RULE), intent.getStringExtra(PaymentNotifications.EXTRA_DUE))
             }
         }
     }
@@ -219,7 +216,7 @@ class PaymentActionReceiver : BroadcastReceiver() {
 
 /** Salva un pagamento confermato. Usato dalla notifica e dall'elenco "Da confermare". */
 internal suspend fun confirmPayment(repo: SupabaseRepository, session: CloudSession, inbox: PaymentInbox, event: PaymentEvent, data: FinanceData, ruleId: String?, due: String?): String {
-    val account = revolutAccount(data, inbox.accountId) ?: error("Scegli in Altro → Pagamenti Revolut il conto su cui registrare.")
+    val account = revolutAccount(data, inbox.accountId) ?: error("Scegli in Impostazioni → Pagamenti Revolut il conto su cui registrare.")
     if (account.s("currency", "EUR") != event.currency) error("La valuta del pagamento è diversa da quella del conto: aggiungilo a mano.")
     if (ruleId != null && due != null) {
         val rule = data.recurring.firstOrNull { it.s("id") == ruleId } ?: error("Ricorrenza non trovata.")
@@ -243,7 +240,7 @@ class AddPaymentWorker(context: Context, params: WorkerParameters) : CoroutineWo
             val session = repo.restoreSession() ?: error("Apri l’app e accedi.")
             val message = confirmPayment(repo, session, inbox, event, repo.load(session), inputData.getString(PaymentNotifications.EXTRA_RULE), inputData.getString(PaymentNotifications.EXTRA_DUE))
             PaymentNotifications.update(context, event, paymentTitle(event), message, closeAfterMs = 20_000)
-            if (SpendingWidget.hasWidgets(context)) SpendingWidget.refreshNow(context)
+            FinanceWidgets.refreshNow(context)
             Result.success()
         } catch (e: IOException) {
             if (runAttemptCount < 8) Result.retry() else failed(context, event, "connessione assente")
@@ -255,7 +252,17 @@ class AddPaymentWorker(context: Context, params: WorkerParameters) : CoroutineWo
     }
 
     private fun failed(context: Context, event: PaymentEvent, reason: String): Result {
-        PaymentNotifications.update(context, event, "Non salvato: ${event.merchant}", "${reason.trimEnd('.')}. Lo trovi in Altro → Da confermare.")
+        PaymentNotifications.update(context, event, "Non salvato: ${event.merchant}", "${reason.trimEnd('.')}. Lo trovi in Da confermare.")
         return Result.failure()
+    }
+
+    companion object {
+        fun enqueue(context: Context, id: String, rule: String?, due: String?) {
+            val request = OneTimeWorkRequestBuilder<AddPaymentWorker>()
+                .setInputData(workDataOf(PaymentNotifications.EXTRA_ID to id, PaymentNotifications.EXTRA_RULE to rule, PaymentNotifications.EXTRA_DUE to due))
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.SECONDS).build()
+            WorkManager.getInstance(context).enqueueUniqueWork("payment-$id", ExistingWorkPolicy.KEEP, request)
+        }
     }
 }

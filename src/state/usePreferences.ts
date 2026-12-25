@@ -1,6 +1,6 @@
 import type { Currency, CurrencyRate } from '../lib/currency'
-import { accentTextColor } from '../lib/format'
-import { fetchLatestRate, readCachedRate } from '../lib/currency'
+import { contrast, readLook, readableAccent, saveLook } from '../lib/look'
+import { fetchLatestRate, hideAmounts, readCachedRate } from '../lib/currency'
 import { useEffect, useState } from 'react'
 
 /** Preferenze del dispositivo: valuta di visualizzazione, colore principale e cambio EUR/USD. */
@@ -16,13 +16,40 @@ export function usePreferences() {
   const [currencyRate, setCurrencyRate] = useState<CurrencyRate | null>(() => readCachedRate())
   const [rateMessage, setRateMessage] = useState('')
 
+  const [look, setLook] = useState(readLook)
+  const [amountsHidden, setAmountsHidden] = useState(() => {
+    const saved = localStorage.getItem('finanze-personali-hide') === '1'
+    hideAmounts(saved)
+    return saved
+  })
+  const [systemDark, setSystemDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches)
+  const dark = look.mode === 'system' ? systemDark : look.mode === 'dark'
+
   useEffect(() => {
-    document.documentElement.style.setProperty('--accent', accentColor)
-    document.documentElement.style.setProperty('--accent-ink', accentTextColor(accentColor))
+    const query = matchMedia('(prefers-color-scheme: dark)')
+    const update = () => setSystemDark(query.matches)
+    query.addEventListener('change', update)
+    return () => query.removeEventListener('change', update)
+  }, [])
+  useEffect(() => {
+    const root = document.documentElement
+    // Sul tema chiaro il colore scelto si scurisce quanto basta per restare leggibile.
+    const accent = readableAccent(accentColor, dark ? '#121d2e' : '#ffffff', dark)
+    root.dataset.theme = dark ? 'dark' : 'light'
+    root.toggleAttribute('data-oled', dark && look.oled)
+    root.style.setProperty('--accent', accent)
+    root.style.setProperty('--accent-soft', dark ? `color-mix(in srgb, ${accent} 72%, white)` : accent)
+    root.style.setProperty('--accent-ink', contrast('#0b1220', accent) >= contrast('#ffffff', accent) ? '#0b1220' : '#ffffff')
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? (look.oled ? '#000000' : '#0b1220') : '#f3f6f4')
     localStorage.setItem('finanze-personali-accent-color', accentColor)
-  }, [accentColor])
+    saveLook(look)
+  }, [accentColor, look, dark])
+  function hide(value: boolean) {
+    hideAmounts(value)
+    localStorage.setItem('finanze-personali-hide', value ? '1' : '0')
+    setAmountsHidden(value)
+  }
   useEffect(() => {
-    localStorage.setItem('finanze-personali-display-currency', displayCurrency)
     let active = true
     fetchLatestRate()
       .then(rate => {
@@ -42,7 +69,13 @@ export function usePreferences() {
     }
   }, [])
 
+  useEffect(() => localStorage.setItem('finanze-personali-display-currency', displayCurrency), [displayCurrency])
+
   return {
+    look,
+    setLook,
+    amountsHidden,
+    hideAmounts: hide,
     displayCurrency,
     setDisplayCurrency,
     accentColor,

@@ -24,11 +24,19 @@ export const emptyTxFilters = (): TxFilters => ({ search: '', type: 'all', accou
 /** Prefisso per le categorie "storiche": movimenti con il solo nome della categoria, senza category_id. */
 export const LEGACY_CATEGORY_PREFIX = 'legacy:'
 
-/** Un movimento diviso corrisponde se almeno una delle sue parti corrisponde (categoria e testo). */
-export function filterTransactions<T extends FilterableTx>(rows: T[], filters: TxFilters): T[] {
+/**
+ * Un movimento diviso corrisponde se almeno una delle sue parti corrisponde (categoria e testo).
+ * Scegliendo una categoria principale si vedono anche le sue sottocategorie.
+ */
+export function filterTransactions<T extends FilterableTx>(
+  rows: T[],
+  filters: TxFilters,
+  categories: { id: string; parent_id?: string | null }[] = [],
+): T[] {
   const term = filters.search.trim().toLocaleLowerCase('it')
   const categoryMatches = (p: { category: string | null; category_id: string | null }) =>
     p.category_id === filters.category ||
+    (!!p.category_id && categories.some(c => c.id === p.category_id && c.parent_id === filters.category)) ||
     (!p.category_id &&
       filters.category.startsWith(LEGACY_CATEGORY_PREFIX) &&
       p.category === filters.category.slice(LEGACY_CATEGORY_PREFIX.length))

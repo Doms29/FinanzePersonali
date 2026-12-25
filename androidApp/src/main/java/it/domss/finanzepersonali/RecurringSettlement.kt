@@ -94,7 +94,7 @@ internal fun SettleRecurringDialog(data: FinanceData, rule: JsonObject, busy: Bo
                 }
                 Choice(record == false, "Sì, è già nel mio saldo", "Non aggiunge nulla: salta solo questa volta.") { record = false }
                 Text(if (finished) "Era l’ultima volta prevista." else next?.let { "La prossima volta resta prevista il ${formatDate(it.toString())}." }.orEmpty(), color = Muted, fontSize = 13.sp)
-                if (error.isNotBlank()) Text(error, color = Color(0xFFFF8288), fontSize = 13.sp)
+                if (error.isNotBlank()) Text(error, color = Danger, fontSize = 13.sp)
             }
         },
         confirmButton = {
@@ -115,23 +115,23 @@ internal fun SettleRecurringDialog(data: FinanceData, rule: JsonObject, busy: Bo
     }
 }
 
-/** Una ricorrenza negli elenchi "Ricorrenze" e "Scadenze", con "Già ricevuto" se è attiva. */
-@Composable internal fun RecurringRow(rule: JsonObject, data: FinanceData, showInterval: Boolean, onSettle: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
+/** Una ricorrenza in "In arrivo", con "Già ricevuto / Già pagato" se è attiva. */
+@Composable internal fun RecurringRow(rule: JsonObject, data: FinanceData, onSettle: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
     val type = rule.s("type")
     val active = rule.b("active")
-    val subtitle = listOfNotNull(
-        if (active) null else "In pausa",
-        if (showInterval) recurringIntervalLabel(rule.s("frequency"), rule.s("interval_count", "1")) else null,
-        if (active) "Prossima data: ${formatDate(rule.s("next_due"))}" else null,
+    val currency = currencyForAccount(data, rule.s("account_id").ifBlank { null }, rule.s("currency", "EUR"))
+    val style = styleOf(data.categories.firstOrNull { it.s("name").equals(rule.s("category"), true) }, data.categories)
+    val whenText = if (active) runCatching { relativeDay(LocalDate.parse(rule.s("next_due")), LocalDate.now()) }.getOrDefault(rule.s("next_due")) else "In pausa"
+    val extra = listOfNotNull(
+        recurringIntervalLabel(rule.s("frequency"), rule.s("interval_count", "1")),
+        instalmentsLeft(rule)?.let { if (it.count == 1) "ultima rata" else "mancano ${it.count} rate, ${cash(it.total, currency)} in tutto" },
+        if (active && rule.b("spread_monthly")) monthlyShare(rule)?.let { "da parte ${cash(it, currency)} al mese" } else null,
     ).joinToString(" · ")
-    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(17.dp)) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) { Text(rule.s("description"), fontWeight = FontWeight.SemiBold); Text(subtitle, color = Muted, fontSize = 12.sp) }
-                Text(signedAmount(type, money(rule.d("amount"), currencyForAccount(data, rule.s("account_id").ifBlank { null }, rule.s("currency", "EUR")))), color = if (type == "income") Mint else if (type == "expense") Color(0xFFFF8288) else Muted, fontWeight = FontWeight.Bold)
-                RecordActions(onEdit, onDelete)
-            }
-            if (active) TextButton(onClick = onSettle, contentPadding = PaddingValues(horizontal = 4.dp)) { Icon(Icons.Default.DoneAll, null, Modifier.size(18.dp), tint = Mint); Spacer(Modifier.width(8.dp)); Text(settleLabel(type), color = Mint) }
+    Panel(padding = 12.dp) {
+        ListRow(rule.s("description"), whenText + "\n" + extra, signedAmount(type, cash(rule.d("amount"), currency)), if (type == "income") Mint else if (type == "expense") OnInk else Muted, style.icon, style.color)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (active) TextButton(onSettle) { Icon(Icons.Default.DoneAll, null, Modifier.size(18.dp)); Text(" ${settleLabel(type)}") }
+            Spacer(Modifier.weight(1f)); RecordActions(onEdit, onDelete)
         }
     }
 }
@@ -140,14 +140,8 @@ internal fun signedAmount(type: String, amount: String): String = (when (type) {
 
 internal fun recurringIntervalLabel(frequency: String, count: String): String {
     val one = count == "1"
-    return "Ogni $count " + when (frequency) { "weekly" -> if (one) "settimana" else "settimane"; "monthly" -> if (one) "mese" else "mesi"; else -> if (one) "anno" else "anni" }
+    return (if (one) "Ogni " else "Ogni $count ") + when (frequency) { "weekly" -> if (one) "settimana" else "settimane"; "monthly" -> if (one) "mese" else "mesi"; else -> if (one) "anno" else "anni" }
 }
 
 /** Nome leggibile dell'ambito di una categoria. */
 internal fun categoryKindLabel(kind: String): String = when (kind) { "income" -> "Entrate"; "expense" -> "Uscite"; "transfer" -> "Giroconti"; else -> "Entrate e uscite" }
-
-/** Titolo della finestra di inserimento, con genere e numero corretti. */
-internal fun entryTitle(section: String, isNew: Boolean): String {
-    val (name, feminine) = when (section) { "Movimenti" -> "movimento" to false; "Conti" -> "conto" to false; "Ricorrenze" -> "ricorrenza" to true; "Obiettivi" -> "obiettivo" to false; else -> "categoria" to true }
-    return if (isNew) "${if (feminine) "Nuova" else "Nuovo"} $name" else "Modifica $name"
-}

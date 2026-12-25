@@ -1,4 +1,8 @@
-import { RefreshCw, ShieldCheck, Trash2 } from 'lucide-react'
+import type { ThemeMode } from '../lib/look'
+import { ArchiveRestore, Download, FileUp, LogOut, Palette, RefreshCw, ShieldCheck, Trash2, WalletCards } from 'lucide-react'
+import { Segments } from '../components/EntryWizard'
+import { dateLabel, euro, today } from '../lib/format'
+import { trashDaysLeft } from '../lib/moneyTools'
 import { formatPasskeyDate } from '../lib/passkeys'
 import { useFinance } from '../state/FinanceContext'
 
@@ -15,17 +19,75 @@ export function SettingsPage() {
     loadPasskeys,
     enablePasskey,
     removePasskey,
+    look,
+    setLook,
+    amountsHidden,
+    hideAmounts,
+    displayCurrency,
+    setDisplayCurrency,
+    currencyRate,
+    setShowAccentPicker,
+    trash,
+    restoreTransaction,
+    busy,
+    backupJson,
+    logout,
+    setTab,
   } = useFinance()
   return (
     <>
       <section className="page-section">
         <div className="page-heading">
           <div>
-            <p className="eyebrow">ACCOUNT E SICUREZZA</p>
             <h1>Impostazioni</h1>
             <p className="muted">
               Account collegato: <b>{session!.user.email}</b>
             </p>
+          </div>
+        </div>
+        <div className="two-column">
+          <div className="panel stack-form">
+            <h2>Aspetto</h2>
+            <Segments<ThemeMode> options={[['dark', 'Scuro'], ['light', 'Chiaro'], ['system', 'Automatico']]} value={look.mode} onChange={mode => setLook({ ...look, mode })} label="Tema" />
+            <label className="check-label">
+              <input type="checkbox" checked={look.oled} disabled={look.mode === 'light'} onChange={e => setLook({ ...look, oled: e.target.checked })} /> Nero OLED: sfondo nero puro con il tema scuro
+            </label>
+            <label className="check-label">
+              <input type="checkbox" checked={amountsHidden} onChange={e => hideAmounts(e.target.checked)} /> Nascondi gli importi
+            </label>
+            <label htmlFor="show-in">Valuta dei totali</label>
+            <select id="show-in" value={displayCurrency} onChange={e => setDisplayCurrency(e.target.value === 'USD' ? 'USD' : 'EUR')}>
+              <option value="EUR">Euro</option>
+              <option value="USD">Dollari</option>
+            </select>
+            {currencyRate && <small className="muted">1 € = {currencyRate.eurToUsd.toFixed(4)} USD, cambio del {dateLabel(currencyRate.date)}</small>}
+            <button className="secondary" onClick={() => setShowAccentPicker(true)}>
+              <Palette size={16} /> Colore d’accento
+            </button>
+          </div>
+          <div className="panel">
+            <h2>Cestino</h2>
+            {trash.length === 0 && <p className="muted">I movimenti eliminati restano qui per 30 giorni.</p>}
+            {trash.slice(0, 50).map(({ id, payload: t, deleted_at }) => (
+              <div className="compact-row" key={id}>
+                <div className="grow">
+                  <b>{t.description}</b>
+                  <small>
+                    {dateLabel(t.occurred_on)} · {euro(Number(t.amount), t.currency ?? 'EUR')} · ancora {trashDaysLeft(deleted_at.slice(0, 10), today())} giorni
+                  </small>
+                </div>
+                <button className="secondary" disabled={busy} onClick={() => void restoreTransaction(id)}>
+                  <ArchiveRestore size={15} /> Recupera
+                </button>
+              </div>
+            ))}
+            <h2 className="spaced">Dati e account</h2>
+            <div className="stack-form">
+              <button className="secondary" onClick={() => setTab('accounts')}><WalletCards size={16} /> Conti</button>
+              <button className="secondary" onClick={() => setTab('import')}><FileUp size={16} /> Importa un estratto conto o il vecchio database</button>
+              <button className="secondary" onClick={backupJson}><Download size={16} /> Scarica un backup</button>
+              <button className="secondary" onClick={() => void logout()}><LogOut size={16} /> Esci dall’account</button>
+            </div>
           </div>
         </div>
         <div className="two-column">

@@ -1,6 +1,7 @@
 import type { Account, Category, Recurring, Tx } from '../types'
 import type { Currency } from '../lib/currency'
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarClock, Pencil, ReceiptText, Trash2 } from 'lucide-react'
+import { ArrowLeftRight, CalendarClock, Pencil, ReceiptText, Repeat, Scale, Trash2 } from 'lucide-react'
+import { CategoryTile } from './CategoryIcon'
 import { dateLabel, kindLabel, txKindLabel } from '../lib/format'
 import { useFinance } from '../state/FinanceContext'
 import { splitParts } from '../lib/splits'
@@ -20,7 +21,7 @@ export function TransactionList({
   onDelete: (id: string) => void
   formatAmount: (amount: number, currency: Currency) => string
 }) {
-  const { openReceipt } = useFinance()
+  const { openReceipt, newEntry } = useFinance()
   if (rows.length === 0) return <div className="empty">Nessun movimento presente.</div>
   return (
     <div className="transaction-list">
@@ -36,26 +37,23 @@ export function TransactionList({
         const label = t.description || kindLabel(t.type)
         return (
           <article className="tx" key={t.id}>
-            <div className={'tx-icon ' + t.type}>
-              {t.type === 'income' ? (
-                <ArrowDownLeft size={18} />
-              ) : t.type === 'expense' ? (
-                <ArrowUpRight size={18} />
-              ) : (
-                <ArrowLeftRight size={18} />
-              )}
-            </div>
+            {t.is_adjustment || t.type === 'transfer' ? (
+              <div className="tx-icon transfer">{t.is_adjustment ? <Scale size={18} /> : <ArrowLeftRight size={18} />}</div>
+            ) : (
+              <CategoryTile category={category ?? categories.find(c => !t.category_id && c.name === t.category)} categories={categories} />
+            )}
             <div className="tx-main">
               <b>{label}</b>
               <span>
-                {txKindLabel(t)} · {dateLabel(t.occurred_on)}
+                {t.is_adjustment ? txKindLabel(t) + ' · ' : ''}
+                {dateLabel(t.occurred_on)}
                 {t.is_adjustment ? '' : ' · ' + categoryLabel}
                 {t.source_label ? ' · ' + t.source_label : ''}
                 {t.account_id ? ' · ' + (accounts.find(a => a.id === t.account_id)?.name ?? 'Conto') : ''}
                 {t.to_account_id ? ' → ' + (accounts.find(a => a.id === t.to_account_id)?.name ?? 'Conto') : ''}
               </span>
             </div>
-            <strong className={t.type === 'income' ? 'green' : t.type === 'expense' ? 'red' : 'neutral'}>
+            <strong className={t.type === 'income' ? 'green' : 'neutral'}>
               {t.type === 'income' ? '+' : t.type === 'expense' ? '−' : ''}
               {formatAmount(
                 Number(t.amount),
@@ -71,6 +69,18 @@ export function TransactionList({
                   aria-label={`Vedi scontrino di ${label}`}
                 >
                   <ReceiptText size={14} />
+                </button>
+              )}
+              {!t.is_adjustment && (
+                <button
+                  className="icon-btn repeat-btn"
+                  onClick={() =>
+                    newEntry({ type: t.type, amount: String(t.amount).replace('.', ','), account_id: t.account_id ?? '', to_account_id: t.to_account_id, category_id: t.category_id, description: t.description })
+                  }
+                  title="Ripeti oggi"
+                  aria-label={`Ripeti oggi ${label}`}
+                >
+                  <Repeat size={14} />
                 </button>
               )}
               {/* Una rettifica si elimina o si rifà con "Allinea saldo", non si modifica. */}

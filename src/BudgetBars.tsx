@@ -1,5 +1,5 @@
 import { Pencil, Trash2 } from 'lucide-react'
-import { formatCurrency } from './lib/currency'
+import { displayCurrency as formatCurrency } from './lib/currency'
 import type { Budget, BudgetProgress } from './lib/budgets'
 
 /** Barre di avanzamento dei budget: verde, arancione dall'80%, rossa oltre il limite. */

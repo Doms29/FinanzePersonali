@@ -10,6 +10,8 @@ export type Tab =
   | 'reports'
   | 'categories'
   | 'calendar'
+  | 'budgets'
+  | 'people'
   | 'import'
   | 'settings'
 export type Account = { id: string; name: string; opening_balance: number; currency: Currency; notes: string }
@@ -31,6 +33,9 @@ export type Tx = {
   /** Rettifica creata da "Allinea saldo": conta nei saldi, non nelle statistiche. */
   is_adjustment?: boolean
   receipt_path?: string | null
+  created_at?: string
+  /** Debito o credito che questo movimento salda (person_debts). */
+  person_debt_id?: string | null
   /** Parti per categoria (movimento diviso); null = una sola categoria. */
   splits?: { category: string; category_id?: string | null; amount: number }[] | null
 }
@@ -51,6 +56,7 @@ export type Recurring = {
   start_date: string | null
   end_date: string | null
   notes: string | null
+  spread_monthly?: boolean
 }
 export type Goal = {
   id: string
@@ -61,4 +67,12 @@ export type Goal = {
   target_date: string | null
   notes: string
 }
-export type Category = { id: string; name: string; kind: string; color: string }
+export type Category = {
+  id: string
+  name: string
+  kind: string
+  color: string
+  parent_id?: string | null
+  icon?: string | null
+}
+export type DeletedTx = { id: string; payload: Tx; deleted_at: string }

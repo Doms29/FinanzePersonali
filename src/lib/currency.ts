@@ -43,6 +43,15 @@ export function convertCurrency(amount: number, from: Currency, to: Currency, eu
   return from === 'EUR' ? amount * eurToUsd : amount / eurToUsd
 }
 
+/** Importi coperti da puntini (Impostazioni → Aspetto, o l'occhio in alto). */
+let hidden = false
+export const hideAmounts = (value: boolean) => {
+  hidden = value
+}
+/** Come formatCurrency, ma coperto se l'utente ha scelto di nascondere le cifre: da usare sullo schermo. */
+export const displayCurrency = (amount: number, currency: Currency) =>
+  hidden ? `•••• ${currency === 'USD' ? 'USD' : '€'}` : formatCurrency(amount, currency)
+
 export function formatCurrency(amount: number, currency: Currency): string {
   // 'always': in italiano Intl separa le migliaia solo da 10.000 in su ("6382,00 €"); così diventa "6.382,00 €".
   return new Intl.NumberFormat('it-IT', { style: 'currency', currency, useGrouping: 'always' }).format(amount)

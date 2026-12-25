@@ -25,7 +25,7 @@ internal fun LoginScreen(email: String, onEmail: (String) -> Unit, password: Str
         Spacer(Modifier.height(8.dp)); Text("Accedi per sincronizzare i tuoi conti in modo sicuro.", color = Muted)
         Spacer(Modifier.height(28.dp)); OutlinedTextField(email, onEmail, Modifier.fillMaxWidth(), label = { Text("Email") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
         Spacer(Modifier.height(12.dp)); OutlinedTextField(password, onPassword, Modifier.fillMaxWidth(), label = { Text("Password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
-        if (error.isNotBlank()) { Spacer(Modifier.height(12.dp)); Text(error, color = Color(0xFFFF7B82)) }
+        if (error.isNotBlank()) { Spacer(Modifier.height(12.dp)); Text(error, color = Danger) }
         if (banner.isNotBlank()) { Spacer(Modifier.height(12.dp)); Text(banner, color = Mint) }
         Spacer(Modifier.height(20.dp)); Button(onClick = submit, enabled = !busy && email.isNotBlank() && password.length >= 8, modifier = Modifier.fillMaxWidth().height(54.dp), colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = AccentForeground)) { if (busy) CircularProgressIndicator(Modifier.size(22.dp), color = AccentForeground) else Text(if (signup) "Crea account" else "Accedi", fontWeight = FontWeight.Bold) }
         if (!signup) TextButton(onClick = onForgot, enabled = !busy, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Password dimenticata?", color = Muted) }
@@ -44,7 +44,7 @@ internal fun LockScreen(message: String, onUnlock: () -> Unit, onUsePassword: ()
         Spacer(Modifier.height(22.dp)); Text("FINANZE PERSONALI", color = Mint, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
         Spacer(Modifier.height(10.dp)); Text("App bloccata", fontSize = 30.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp)); Text("Sblocca con l’impronta o il volto per vedere i tuoi dati.", color = Muted)
-        if (message.isNotBlank()) { Spacer(Modifier.height(14.dp)); Text(message, color = Color(0xFFFF7B82)) }
+        if (message.isNotBlank()) { Spacer(Modifier.height(14.dp)); Text(message, color = Danger) }
         Spacer(Modifier.height(26.dp))
         Button(onClick = onUnlock, modifier = Modifier.fillMaxWidth().height(54.dp), colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = AccentForeground)) {
             Icon(Icons.Default.Fingerprint, null); Spacer(Modifier.width(8.dp)); Text("Sblocca", fontWeight = FontWeight.Bold)

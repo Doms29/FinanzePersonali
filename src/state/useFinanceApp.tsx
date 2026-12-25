@@ -1,19 +1,9 @@
 import type { Tab } from '../types'
-import {
-  BarChart3,
-  CalendarDays,
-  FileUp,
-  LayoutDashboard,
-  Receipt,
-  Repeat,
-  Settings,
-  Tags,
-  Target,
-  WalletCards,
-} from 'lucide-react'
+import { CalendarDays, ChartPie, House, Receipt } from 'lucide-react'
 import { useAccountActions } from './useAccountActions'
 import { useAuth } from './useAuth'
 import { useCategoryActions } from './useCategoryActions'
+import { useEntry } from './useEntry'
 import { useFinanceData } from './useFinanceData'
 import { useGoalActions } from './useGoalActions'
 import { useImportActions } from './useImportActions'
@@ -24,9 +14,28 @@ import { useState } from 'react'
 import { useSummaries } from './useSummaries'
 import { useTransactionActions } from './useTransactionActions'
 
+/** Le quattro pagine del menu, uguali a quelle dell'app Android. `tabs` sono le schede che contengono. */
+export const SECTIONS: { id: Tab; label: string; Icon: typeof House; tabs: [Tab, string][] }[] = [
+  { id: 'overview', label: 'Home', Icon: House, tabs: [] },
+  { id: 'transactions', label: 'Movimenti', Icon: Receipt, tabs: [] },
+  {
+    id: 'recurring',
+    label: 'Piano',
+    Icon: CalendarDays,
+    tabs: [
+      ['recurring', 'In arrivo'],
+      ['budgets', 'Budget'],
+      ['goals', 'Obiettivi'],
+      ['people', 'Persone'],
+      ['calendar', 'Calendario'],
+    ],
+  },
+  { id: 'reports', label: 'Analisi', Icon: ChartPie, tabs: [['reports', 'Riepilogo'], ['categories', 'Categorie']] },
+]
+
 /**
  * Stato, dati e azioni dell'app, condivisi con le pagine tramite FinanceContext (useFinance()).
- * Ogni area vive nel proprio file in questa cartella; qui vengono messe insieme con gli stessi nomi di prima.
+ * Ogni area vive nel proprio file in questa cartella; qui vengono messe insieme.
  */
 export function useFinanceApp() {
   const [tab, setTab] = useState<Tab>('overview')
@@ -42,6 +51,7 @@ export function useFinanceApp() {
   const goalActions = useGoalActions(context)
   const categoryActions = useCategoryActions(context, preferences.displayCurrency)
   const importActions = useImportActions(messages, data.loadAll)
+  const entryActions = useEntry(context, setTab, transactionActions)
 
   async function logout() {
     await auth.signOut()
@@ -49,19 +59,6 @@ export function useFinanceApp() {
     data.setAccounts([])
     data.setBudgets([])
   }
-
-  const nav: [Tab, string, typeof LayoutDashboard][] = [
-    ['overview', 'Panoramica', LayoutDashboard],
-    ['transactions', 'Movimenti', Receipt],
-    ['accounts', 'Conti', WalletCards],
-    ['recurring', 'Ricorrenze', Repeat],
-    ['goals', 'Obiettivi', Target],
-    ['reports', 'Report', BarChart3],
-    ['categories', 'Categorie', Tags],
-    ['calendar', 'Scadenze', CalendarDays],
-    ['import', 'Importa', FileUp],
-    ['settings', 'Impostazioni', Settings],
-  ]
 
   return {
     tab,
@@ -77,7 +74,7 @@ export function useFinanceApp() {
     ...goalActions,
     ...categoryActions,
     ...importActions,
+    ...entryActions,
     logout,
-    nav,
   }
 }

@@ -1,0 +1,43 @@
+{
+  "groups": [
+    { "name": "Cibo e bar", "kind": "expense", "icon": "food", "color": "#E8833A", "keywords": ["cibo", "alimentari"], "children": [
+      { "name": "Spesa", "icon": "cart", "keywords": ["spesa", "supermercato", "conad", "lidl", "eurospin", "carrefour", "esselunga", "coop", "decò", "pam", "penny", "aldi", "despar", "crai", "sole 365", "macelleria", "fruttivendolo", "salumeria"] },
+      { "name": "Fuori casa", "icon": "food", "keywords": ["pizza", "pizzeria", "kebab", "ristorante", "panino", "paninoteca", "sushi", "hamburger", "burger", "mcdonald", "mcdonalds", "trattoria", "rosticceria", "forno", "just eat", "deliveroo", "glovo", "cena", "pranzo"] },
+      { "name": "Bar e snack", "icon": "coffee", "keywords": ["bar", "caffè", "caffe", "monster", "red bull", "redbull", "gelato", "gelateria", "cornetto", "colazione", "snack", "aperitivo", "pasticceria"] }
+    ] },
+    { "name": "Casa e utenze", "kind": "expense", "icon": "home", "color": "#3F8CF0", "aliases": ["Utenze e abbonamenti"], "keywords": ["affitto", "condominio", "bolletta"], "children": [
+      { "name": "Internet e telefono", "icon": "wifi", "keywords": ["internet", "fibra", "dimensione", "vodafone", "fastweb", "windtre", "iliad", "tim", "sky wifi", "ho mobile", "kena", "very mobile", "ricarica telefono"] },
+      { "name": "Luce, acqua e gas", "icon": "bolt", "keywords": ["luce", "gas", "acqua", "enel", "edison", "eni plenitude", "a2a", "tari"] },
+      { "name": "Abbonamenti", "icon": "repeat", "keywords": ["netflix", "spotify", "disney", "dazn", "prime video", "amazon prime", "youtube premium", "icloud", "google one", "now tv", "abbonamento", "chatgpt", "claude"] }
+    ] },
+    { "name": "Trasporti", "kind": "expense", "icon": "car", "color": "#2BA6A0", "keywords": ["auto", "meccanico", "gommista", "bollo", "assicurazione auto", "revisione"], "children": [
+      { "name": "Carburante", "icon": "fuel", "keywords": ["benzina", "gasolio", "diesel", "gpl", "metano", "carburante", "q8", "tamoil", "esso", "eni station", "distributore"] },
+      { "name": "Pedaggi e parcheggi", "icon": "parking", "keywords": ["tangenziale", "autostrada", "autostrade", "telepass", "pedaggio", "parcheggio", "parking", "easypark"] },
+      { "name": "Mezzi pubblici", "icon": "bus", "keywords": ["treno", "trenitalia", "italo", "autobus", "bus", "metro", "metropolitana", "anm", "circumvesuviana", "taxi", "uber"] }
+    ] },
+    { "name": "Rate e finanziamenti", "kind": "expense", "icon": "card", "color": "#7A6CF0", "keywords": ["finanziamento"], "children": [
+      { "name": "Acquisti a rate", "icon": "card", "keywords": ["klarna", "scalapay", "rata", "rate", "clearpay", "alma", "paypal in 3 rate"] },
+      { "name": "Prestiti e carte", "icon": "bank", "keywords": ["prestito", "mutuo", "creditline", "credit line", "findomestic", "agos", "compass", "carta di credito"] }
+    ] },
+    { "name": "Persone e regali", "kind": "expense", "icon": "gift", "color": "#E0568F", "keywords": [], "children": [
+      { "name": "Regali fatti", "icon": "gift", "keywords": ["regalo", "regali", "panettone", "compleanno", "fiori"] },
+      { "name": "Soldi restituiti", "icon": "undo", "keywords": ["rimborso", "restituito", "restituiti", "debito"] },
+      { "name": "Soldi dati", "icon": "people", "keywords": ["prestati", "paghetta"] }
+    ] },
+    { "name": "Svago", "kind": "expense", "icon": "game", "color": "#A657D8", "keywords": ["svago"], "children": [
+      { "name": "Videogiochi", "icon": "game", "keywords": ["giochi", "gioco", "steam", "playstation", "xbox", "nintendo", "hoyoverse", "epic games", "riot"] },
+      { "name": "Uscite e sport", "icon": "sport", "keywords": ["cinema", "concerto", "palestra", "piscina", "calcetto", "padel", "discoteca", "teatro", "museo", "viaggio", "hotel", "booking"] }
+    ] },
+    { "name": "Salute e cura", "kind": "expense", "icon": "health", "color": "#E5484D", "keywords": ["salute"], "children": [
+      { "name": "Farmacia e visite", "icon": "health", "keywords": ["farmacia", "medico", "dentista", "visita", "ticket", "analisi", "ottico", "occhiali"] },
+      { "name": "Cura personale", "icon": "cut", "keywords": ["barbiere", "parrucchiere", "estetista", "profumeria", "profumo"] }
+    ] },
+    { "name": "Acquisti", "kind": "expense", "icon": "bag", "color": "#C08A1E", "keywords": ["amazon", "temu", "ebay", "vinted", "aliexpress"], "children": [
+      { "name": "Abbigliamento", "icon": "shirt", "keywords": ["scarpe", "vestiti", "zara", "h&m", "shein", "bershka", "pull&bear", "zalando", "abbigliamento", "maglietta"] },
+      { "name": "Casa ed elettronica", "icon": "device", "keywords": ["ikea", "mediaworld", "unieuro", "elettronica", "leroy merlin", "euronics", "trony"] }
+    ] },
+    { "name": "Stipendio", "kind": "income", "icon": "work", "color": "#35A35A", "keywords": ["stipendio", "tredicesima", "quattordicesima", "salario", "paga"], "children": [] },
+    { "name": "Regali ricevuti", "kind": "income", "icon": "gift", "color": "#E0568F", "keywords": ["regalo", "regali", "compleanno"], "children": [] },
+    { "name": "Rimborsi ricevuti", "kind": "income", "icon": "undo", "color": "#3F8CF0", "keywords": ["rimborso", "restituito", "restituiti", "reso"], "children": [] }
+  ]
+}

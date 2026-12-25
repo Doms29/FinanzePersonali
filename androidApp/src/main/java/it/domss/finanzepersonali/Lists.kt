@@ -1,9 +1,11 @@
 package it.domss.finanzepersonali
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -11,8 +13,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.gson.JsonObject
@@ -20,128 +24,103 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
+import kotlinx.coroutines.launch
 
-@Composable internal fun MovementList(data: FinanceData, filters: TxFilters, onFilters: (TxFilters) -> Unit, modifier: Modifier, onEdit: (JsonObject) -> Unit, onDelete: (JsonObject) -> Unit, onReceipt: (JsonObject) -> Unit = {}) {
-    if (data.transactions.isEmpty()) { EmptyState("Nessun movimento", "Aggiungi entrate e uscite con il pulsante +.", modifier); return }
-    val rows = remember(data.transactions, filters) { filterTransactions(data.transactions, filters) }
-    Column(modifier) {
-        MovementFilterBar(data, filters, onFilters, rows.size)
-        if (rows.isEmpty()) EmptyState("Nessun movimento trovato", "Prova a cambiare la ricerca o i filtri.", Modifier.weight(1f))
-        else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) { items(rows, key = { it.s("id") }) { TransactionRow(it, data, onEdit = { onEdit(it) }, onDelete = { onDelete(it) }, onReceipt = { onReceipt(it) }) } }
+@Composable internal fun MovementsScreen(app: AppModel, bottom: Dp) {
+    val data = app.data
+    if (data.transactions.isEmpty()) { EmptyState("Nessun movimento", "Tocca + per registrare entrate e uscite."); return }
+    val rows = remember(data.transactions, app.filters, data.categories) { filterTransactions(data.transactions, app.filters, data.categories) }
+    val days = remember(rows) { rows.groupBy { it.s("occurred_on") }.toList() }
+    val today = LocalDate.now()
+    val view = LocalView.current
+    Column(Modifier.fillMaxSize()) {
+        FilterBar(app, rows.size)
+        if (rows.isEmpty()) EmptyState("Nessun movimento trovato", "Prova a cambiare la ricerca o i filtri.")
+        else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, bottom)) {
+            days.forEach { (day, list) ->
+                item(key = "day$day") { Text(runCatching { relativeDay(LocalDate.parse(day), today) }.getOrDefault(day), Modifier.padding(top = 14.dp, bottom = 6.dp, start = 4.dp), color = Muted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+                items(list, key = { it.s("id") }) { tx ->
+                    SwipeRow(canRepeat = !isAdjustment(tx), onRepeat = { view.tick(); app.newEntry(EntryDraft.repeat(tx), EntryStep.SUMMARY) }, onDelete = { view.tick(strong = true); app.deleteMovement(tx) }) {
+                        Panel(padding = 10.dp) { MovementRow(tx, data, onReceipt = { app.showReceipt(tx.s("receipt_path"), tx.s("description")) }, onDelete = if (isAdjustment(tx)) ({ app.deleteMovement(tx) }) else null) { if (!isAdjustment(tx)) app.editMovement(tx) } }
+                    }
+                }
+            }
+        }
     }
 }
 
+/** Trascinando verso destra si ripete, verso sinistra si elimina. La riga torna sempre al suo posto. */
+@Composable private fun SwipeRow(canRepeat: Boolean, onRepeat: () -> Unit, onDelete: () -> Unit, content: @Composable () -> Unit) {
+    val state = rememberSwipeToDismissBoxState()
+    val scope = rememberCoroutineScope()
+    SwipeToDismissBox(state, modifier = Modifier.padding(bottom = 8.dp), enableDismissFromStartToEnd = canRepeat, onDismiss = { side ->
+        if (side == SwipeToDismissBoxValue.StartToEnd) onRepeat() else if (side == SwipeToDismissBoxValue.EndToStart) onDelete()
+        scope.launch { state.reset() }
+    }, backgroundContent = {
+        val repeat = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
+        Row(Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp)).background(if (repeat) Hero else DangerBox).padding(horizontal = 20.dp), if (repeat) Arrangement.Start else Arrangement.End, Alignment.CenterVertically) {
+            Icon(if (repeat) Icons.Default.Repeat else Icons.Default.DeleteOutline, null, tint = if (repeat) OnHero else Danger); Text(if (repeat) "  Ripeti oggi" else "  Elimina", color = if (repeat) OnHero else Danger, fontWeight = FontWeight.SemiBold)
+        }
+    }) { content() }
+}
+
 /** Ricerca e filtri come sul sito: testo, tipo, conto, mese, categoria. */
-@Composable private fun MovementFilterBar(data: FinanceData, filters: TxFilters, onFilters: (TxFilters) -> Unit, count: Int) {
+@Composable private fun FilterBar(app: AppModel, count: Int) {
+    val data = app.data
+    val filters = app.filters
     val months = remember(data.transactions) { movementMonths(data.transactions) }
     val legacy = remember(data.transactions) { legacyCategoryNames(data.transactions) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        OutlinedTextField(filters.search, { onFilters(filters.copy(search = it)) }, Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(14.dp),
-            placeholder = { Text("Cerca descrizione, categoria o note", color = Muted) },
-            leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) },
-            trailingIcon = { if (filters.search.isNotEmpty()) IconButton(onClick = { onFilters(filters.copy(search = "")) }) { Icon(Icons.Default.Close, "Cancella ricerca", tint = Muted) } })
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterMenu("Tipo", filters.type, listOf("all" to "Tutti i tipi", "income" to "Entrate", "expense" to "Uscite", "transfer" to "Giroconti")) { onFilters(filters.copy(type = it)) }
-            FilterMenu("Conto", filters.account, listOf("all" to "Tutti i conti") + data.accounts.map { it.s("id") to it.s("name") }) { onFilters(filters.copy(account = it)) }
-            FilterMenu("Mese", filters.month, listOf("all" to "Tutti i mesi") + months.map { it to fullMonthName(it) }) { onFilters(filters.copy(month = it)) }
-            FilterMenu("Categoria", filters.category, listOf("all" to "Tutte le categorie") + data.categories.map { it.s("id") to it.s("name") } + legacy.map { LEGACY_CATEGORY_PREFIX + it to "$it (storica)" }) { onFilters(filters.copy(category = it)) }
+        OutlinedTextField(filters.search, { app.filters = filters.copy(search = it) }, Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(20.dp), placeholder = { Text("Cerca", color = Muted) }, leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) },
+            trailingIcon = { if (filters.search.isNotEmpty()) IconButton({ app.filters = filters.copy(search = "") }) { Icon(Icons.Default.Close, "Cancella ricerca", tint = Muted) } },
+            colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Panel, focusedContainerColor = Panel, unfocusedBorderColor = Panel))
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (filters.isActive) IconButton({ app.filters = TxFilters() }) { Icon(Icons.Default.FilterAltOff, "Azzera filtri", tint = Mint) }
+            FilterMenu("Tipo", filters.type, listOf("all" to "Tutti i tipi", "income" to "Entrate", "expense" to "Uscite", "transfer" to "Spostamenti")) { app.filters = filters.copy(type = it) }
+            FilterMenu("Conto", filters.account, listOf("all" to "Tutti i conti") + data.accounts.map { it.s("id") to it.s("name") }) { app.filters = filters.copy(account = it) }
+            FilterMenu("Mese", filters.month, listOf("all" to "Tutti i mesi") + months.map { it to fullMonthName(it) }) { app.filters = filters.copy(month = it) }
+            FilterMenu("Categoria", filters.category, listOf("all" to "Tutte le categorie") + categoryTree(data.categories).flatMap { b -> listOf(b.main.s("id") to b.main.s("name")) + b.children.map { it.s("id") to "    ${it.s("name")}" } } + legacy.map { LEGACY_CATEGORY_PREFIX + it to "$it (storica)" }) { app.filters = filters.copy(category = it) }
         }
-        Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(if (count == 1) "1 movimento" else "$count movimenti", color = Muted, fontSize = 12.sp)
-            if (filters.isActive) TextButton(onClick = { onFilters(TxFilters()) }) { Text("Azzera filtri", color = Mint) }
-        }
+        if (filters.isActive) Text(if (count == 1) "1 movimento" else "$count movimenti", Modifier.padding(top = 4.dp), color = Muted, fontSize = 13.sp)
     }
 }
 
 @Composable private fun FilterMenu(label: String, selected: String, options: List<Pair<String, String>>, onSelect: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        FilterChip(selected = selected != "all", onClick = { open = true },
-            label = { Text(if (selected == "all") label else options.firstOrNull { it.first == selected }?.second ?: label, maxLines = 1) },
-            trailingIcon = { Icon(Icons.Default.ArrowDropDown, null, Modifier.size(18.dp)) })
-        DropdownMenu(open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 360.dp)) {
-            options.forEach { (value, text) ->
-                DropdownMenuItem(text = { Text(text) }, onClick = { onSelect(value); open = false },
-                    trailingIcon = { if (value == selected) Icon(Icons.Default.Check, null, tint = Mint) })
-            }
-        }
+        FilterChip(selected != "all", { open = true }, { Text(if (selected == "all") label else options.firstOrNull { it.first == selected }?.second?.trim() ?: label, maxLines = 1) }, trailingIcon = { Icon(Icons.Default.ArrowDropDown, null, Modifier.size(18.dp)) }, shape = RoundedCornerShape(14.dp))
+        DropdownMenu(open, { open = false }, Modifier.heightIn(max = 420.dp), containerColor = PanelHigh) { options.forEach { (value, text) -> DropdownMenuItem({ Text(text) }, { onSelect(value); open = false }, trailingIcon = { if (value == selected) Icon(Icons.Default.Check, null, tint = Mint) }) } }
     }
 }
 
-private fun fullMonthName(month: String): String = runCatching {
-    YearMonth.parse(month).format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ITALIAN)).replaceFirstChar { it.uppercase() }
-}.getOrDefault(month)
+internal fun fullMonthName(month: String): String = runCatching { YearMonth.parse(month).format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ITALIAN)).replaceFirstChar { it.uppercase() } }.getOrDefault(month)
 
-@Composable internal fun TransactionRow(tx: JsonObject, data: FinanceData, onEdit: (() -> Unit)? = null, onDelete: (() -> Unit)? = null, onReceipt: (() -> Unit)? = null) {
-    val income = tx.s("type") == "income"; val transfer = tx.s("type") == "transfer"
-    val tint = if (income) Mint else if (transfer) Muted else Color(0xFFFF8288)
-    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(17.dp)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(if (income) Icons.Default.ArrowDownward else if (transfer) Icons.Default.SwapHoriz else Icons.Default.ArrowUpward, null, tint = tint, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(13.dp)); Column(Modifier.weight(1f)) { Text(tx.s("description", "Movimento"), fontWeight = FontWeight.SemiBold); Text("${formatDate(tx.s("occurred_on"))} · ${if (isAdjustment(tx)) "Non conta in entrate e uscite" else validSplits(tx)?.let(::splitCategoriesLabel) ?: tx.s("category", "Senza categoria")}" + tx.s("source_label").let { if (it.isBlank()) "" else " · $it" }, color = Muted, fontSize = 12.sp) }
-            Text((if (income) "+" else if (transfer) "↔ " else "−") + money(tx.d("amount"), currencyForAccount(data, tx.s("account_id").ifBlank { null }, tx.s("currency", "EUR"))), color = tint, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            if (onReceipt != null && tx.s("receipt_path").isNotEmpty()) IconButton(onClick = onReceipt) { Icon(Icons.Default.ReceiptLong, "Vedi scontrino", tint = Muted) }
-            // Una rettifica si elimina o si rifà con "Allinea saldo", non si modifica.
-            if (onEdit != null && !isAdjustment(tx)) IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, "Modifica movimento", tint = Muted) }
-            if (onDelete != null) IconButton(onClick = onDelete) { Icon(Icons.Default.DeleteOutline, "Elimina movimento", tint = Color(0xFFFF8288)) }
-        }
+@Composable internal fun MovementRow(tx: JsonObject, data: FinanceData, showDate: Boolean = false, onReceipt: (() -> Unit)? = null, onDelete: (() -> Unit)? = null, onClick: () -> Unit) {
+    val type = tx.s("type")
+    val transfer = type == "transfer"
+    val category = categoryOf(tx, data)
+    val style = styleOf(category, data.categories)
+    fun account(id: String) = data.accounts.firstOrNull { it.s("id") == id }?.s("name")
+    val detail = listOfNotNull(
+        if (showDate) runCatching { relativeDay(LocalDate.parse(tx.s("occurred_on")), LocalDate.now()) }.getOrNull() else null,
+        if (isPending(tx)) "Da inviare" else null,
+        if (isAdjustment(tx)) "Non conta in entrate e uscite" else if (transfer) null else validSplits(tx)?.let(::splitCategoriesLabel) ?: tx.s("category").ifBlank { NO_CATEGORY },
+        if (transfer) "${account(tx.s("account_id"))} → ${account(tx.s("to_account_id"))}" else account(tx.s("account_id")),
+    ).joinToString(" · ")
+    ListRow(tx.s("description", "Movimento"), detail, signedAmount(type, cash(tx.d("amount"), currencyForAccount(data, tx.s("account_id").ifBlank { null }, tx.s("currency", "EUR")))).removePrefix("↔ "), if (type == "income") Mint else if (transfer) Muted else OnInk,
+        if (isAdjustment(tx)) Icons.Default.Balance else if (transfer) Icons.Default.SwapHoriz else style.icon, if (isAdjustment(tx) || transfer) styleOf(null, emptyList()).color else style.color, onClick) {
+        if (onReceipt != null && tx.s("receipt_path").isNotEmpty()) IconButton(onReceipt) { Icon(Icons.Default.ReceiptLong, "Vedi scontrino", tint = Muted) }
+        if (onDelete != null) IconButton(onDelete) { Icon(Icons.Default.DeleteOutline, "Elimina", tint = Danger) }
     }
 }
 
-@Composable internal fun AccountList(data: FinanceData, modifier: Modifier, onAlign: (JsonObject) -> Unit, onEdit: (JsonObject) -> Unit, onDelete: (JsonObject) -> Unit) {
-    if (data.accounts.isEmpty()) { EmptyState("Nessun conto", "Aggiungi i conti che vuoi tenere sotto controllo.", modifier); return }
-    LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(data.accounts, key = { it.s("id") }) { account ->
-            val total = accountBalance(data, account)
-            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(19.dp)) { Column { Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.AccountBalanceWallet, null, tint = Mint); Spacer(Modifier.width(10.dp)); Column(Modifier.weight(1f)) { Text(account.s("name") + " · " + account.s("currency", "EUR"), fontWeight = FontWeight.SemiBold); Text("Saldo iniziale ${money(account.d("opening_balance"), account.s("currency", "EUR"))}", color = Muted, fontSize = 12.sp) }; Text(money(total, account.s("currency", "EUR")), fontWeight = FontWeight.Bold); IconButton(onClick = { onEdit(account) }) { Icon(Icons.Default.Edit, "Modifica conto", tint = Muted) }; IconButton(onClick = { onDelete(account) }) { Icon(Icons.Default.DeleteOutline, "Elimina conto", tint = Color(0xFFFF8288)) } }
-                TextButton(onClick = { onAlign(account) }, modifier = Modifier.padding(start = 6.dp, bottom = 6.dp)) { Icon(Icons.Default.Balance, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Allinea saldo") } } }
-        }
-    }
+@Composable internal fun RecordActions(onEdit: () -> Unit, onDelete: () -> Unit) = Row { IconButton(onEdit, Modifier.size(42.dp)) { Icon(Icons.Default.Edit, "Modifica", tint = Muted, modifier = Modifier.size(19.dp)) }; IconButton(onDelete, Modifier.size(42.dp)) { Icon(Icons.Default.DeleteOutline, "Elimina", tint = Danger, modifier = Modifier.size(19.dp)) } }
+
+@Composable internal fun EmptyState(title: String, detail: String, modifier: Modifier = Modifier, action: String? = null, onAction: () -> Unit = {}) = Column(modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 60.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+    Icon(Icons.Default.Inbox, null, tint = Muted, modifier = Modifier.size(44.dp)); Spacer(Modifier.height(12.dp)); Text(title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold); Spacer(Modifier.height(6.dp)); Text(detail, color = Muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    if (action != null) Button(onAction, Modifier.padding(top = 16.dp)) { Text(action) }
 }
 
-@Composable internal fun OtherPages(page: String, data: FinanceData, displayCurrency: String, quote: FxQuote?, hasUnavailableFx: Boolean, modifier: Modifier, onPage: (String) -> Unit, onAddSaving: (JsonObject) -> Unit, onEdit: (String, JsonObject) -> Unit, onDelete: (String, JsonObject) -> Unit, onAccentChange: (String) -> Unit, biometricEnabled: Boolean, onBiometricChange: (Boolean) -> Unit, budgetLines: List<BudgetLine> = emptyList(), onRestartTour: () -> Unit = {}, onSettle: (JsonObject) -> Unit = {}) {
-    val pages = listOf("Budget", "Ricorrenze", "Obiettivi", "Report", "Scadenze", "Categorie")
-    if (page == "Altro" || page !in pages) {
-        var showAccentDialog by remember { mutableStateOf(false) }
-        LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item { Box(Modifier.tourTarget("settings:updates")) { AppUpdateCenter() } }
-            item { Box(Modifier.tourTarget("settings:security")) { BiometricSettingCard(biometricEnabled, onBiometricChange) } }
-            item { Card(onClick = onRestartTour, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) { Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.School, null, tint = Mint); Spacer(Modifier.width(10.dp)); Column(Modifier.weight(1f)) { Text("Rivedi la guida", fontWeight = FontWeight.SemiBold); Text("Il giro dell'app che compare al primo accesso", color = Muted, fontSize = 12.sp) }; Icon(Icons.Default.ChevronRight, null, tint = Muted) } } }
-            item { PaymentSettingsCard(data) }
-            item { NotificationSettingsCard() }
-            item { BackupCard(data) }
-            item { Card(onClick = { showAccentDialog = true }, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) { Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { Icon(Icons.Default.Palette, null, tint = Mint); Column(Modifier.weight(1f)) { Text("Colore d’accento", fontSize = 16.sp, fontWeight = FontWeight.SemiBold); Text("Personalizza pulsanti e dettagli", color = Muted, fontSize = 12.sp) }; Box(Modifier.size(25.dp).background(Mint, RoundedCornerShape(50))) } } }
-            items(listOf("Da confermare") + pages) { label -> Card(onClick = { onPage(label) }, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) { Row(Modifier.fillMaxWidth().padding(18.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text(label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold); Icon(Icons.Default.ChevronRight, null, tint = Mint) } } }
-        }
-        if (showAccentDialog) AccentColorDialog(accentHex(Mint), onDismiss = { showAccentDialog = false }, onApply = { onAccentChange(it); showAccentDialog = false })
-        return
-    }
-    when (page) {
-        "Budget" -> if (budgetLines.isEmpty()) EmptyState("Nessun budget", "Tocca + per fissare un limite mensile a una categoria di uscita.", modifier) else LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item { Text("Mese corrente · arancione dall’80%, rosso oltre il limite", color = Muted, fontSize = 12.sp) }
-            items(budgetLines, key = { it.budget.id }) { line ->
-                val item = data.budgets.firstOrNull { it.s("id") == line.budget.id }
-                Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
-                    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 14.dp)) {
-                        BudgetLineView(line, actions = { if (item != null) RecordActions(onEdit = { onEdit("budgets", item) }, onDelete = { onDelete("budgets", item) }) })
-                    }
-                }
-            }
-        }
-        "Ricorrenze" -> if (data.recurring.isEmpty()) EmptyState("Nessuna ricorrenza", "Aggiungi stipendio e pagamenti mensili.", modifier) else LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { items(data.recurring, key = { it.s("id") }) { r -> RecurringRow(r, data, showInterval = true, onSettle = { onSettle(r) }, onEdit = { onEdit("recurring_rules", r) }, onDelete = { onDelete("recurring_rules", r) }) } }
-        "Obiettivi" -> if (data.goals.isEmpty()) EmptyState("Nessun obiettivo", "Crea un traguardo e segui i tuoi risparmi.", modifier) else LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { items(data.goals, key = { it.s("id") }) { g -> val progress = (g.d("current_amount") / g.d("target_amount").coerceAtLeast(.01)).coerceIn(0.0, 1.0); val goalCurrency = g.s("currency", "EUR"); Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) { Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(g.s("name"), fontWeight = FontWeight.SemiBold); Text("${(progress * 100).toInt()}%", color = Mint) }; LinearProgressIndicator({ progress.toFloat() }, Modifier.fillMaxWidth(), color = Mint, trackColor = Hairline); Text("${money(g.d("current_amount"), goalCurrency)} di ${money(g.d("target_amount"), goalCurrency)}", color = Muted, fontSize = 13.sp); Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { TextButton(onClick = { onAddSaving(g) }) { Icon(Icons.Default.Add, null, tint = Mint); Spacer(Modifier.width(6.dp)); Text("Aggiungi risparmio", color = Mint) }; RecordActions(onEdit = { onEdit("savings_goals", g) }, onDelete = { onDelete("savings_goals", g) }) } } } } }
-        "Report" -> ReportScreen(data, displayCurrency, quote, modifier)
-        "Scadenze" -> { val rows = data.recurring.filter { it.b("active") }.sortedBy { it.s("next_due") }; if (rows.isEmpty()) EmptyState("Nessuna ricorrenza", "Le prossime ricorrenze appariranno qui.", modifier) else LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { items(rows, key = { it.s("id") }) { r -> RecurringRow(r, data, showInterval = false, onSettle = { onSettle(r) }, onEdit = { onEdit("recurring_rules", r) }, onDelete = { onDelete("recurring_rules", r) }) } } }
-        "Categorie" -> if (data.categories.isEmpty()) EmptyState("Nessuna categoria", "Aggiungi categorie per organizzare i movimenti.", modifier) else LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) { items(data.categories, key = { it.s("id") }) { c -> SimpleRow(c.s("name"), categoryKindLabel(c.s("kind")), "", false, onEdit = { onEdit("categories", c) }, onDelete = { onDelete("categories", c) }) } }
-    }
+@Composable internal fun NoticeCard(text: String, isError: Boolean, dismiss: () -> Unit) = Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(18.dp)).background(if (isError) DangerBox else NoticeBox).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+    Text(text, Modifier.weight(1f).padding(vertical = 10.dp), color = if (isError) Danger else OnInk, fontSize = 14.sp); IconButton(dismiss) { Icon(Icons.Default.Close, "Chiudi", tint = Muted) }
 }
-
-@Composable internal fun SimpleRow(title: String, subtitle: String, value: String, income: Boolean, onEdit: (() -> Unit)? = null, onDelete: (() -> Unit)? = null) { Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(17.dp)) { Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(title, fontWeight = FontWeight.SemiBold); Text(subtitle, color = Muted, fontSize = 12.sp) }; if (value.isNotEmpty()) Text((if (income) "+" else "−") + value, color = if (income) Mint else Color(0xFFFF8288), fontWeight = FontWeight.Bold); if (onEdit != null && onDelete != null) RecordActions(onEdit, onDelete) } } }
-
-@Composable internal fun RecordActions(onEdit: () -> Unit, onDelete: () -> Unit) { Row { IconButton(onClick = onEdit, modifier = Modifier.size(40.dp)) { Icon(Icons.Default.Edit, "Modifica", tint = Muted, modifier = Modifier.size(19.dp)) }; IconButton(onClick = onDelete, modifier = Modifier.size(40.dp)) { Icon(Icons.Default.DeleteOutline, "Elimina", tint = Color(0xFFFF8288), modifier = Modifier.size(19.dp)) } } }
-
-@Composable internal fun EmptyState(title: String, detail: String, modifier: Modifier) { Column(modifier.fillMaxSize().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) { Icon(Icons.Default.Inbox, null, tint = Muted, modifier = Modifier.size(40.dp)); Spacer(Modifier.height(12.dp)); Text(title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold); Spacer(Modifier.height(6.dp)); Text(detail, color = Muted) } }
-
-@Composable internal fun NoticeCard(text: String, isError: Boolean, dismiss: () -> Unit) { Surface(color = if (isError) Color(0xFF4A202A) else Color(0xFF1E382E), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) { Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text(text, color = if (isError) Color(0xFFFFA0A5) else Mint, modifier = Modifier.weight(1f), fontSize = 13.sp); IconButton(onClick = dismiss, modifier = Modifier.size(28.dp)) { Icon(Icons.Default.Close, "Chiudi", tint = Muted) } } } }

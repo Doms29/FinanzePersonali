@@ -8,6 +8,7 @@ import { calculateMonthlyForecast } from '../lib/monthlyForecast'
 import { calculateSpendingAllowance } from '../lib/spendingAllowance'
 import { categoryComparison, lastMonths, monthEndBalances, monthlyIncomeExpense } from '../lib/trends'
 import { convertCurrency } from '../lib/currency'
+import { groupByMain, mainCategory } from '../lib/categoryTree'
 import { emptyTxFilters, filterTransactions } from '../lib/transactionFilters'
 import { expandSplits } from '../lib/splits'
 import { monthNow, today } from '../lib/format'
@@ -136,27 +137,16 @@ export function useSummaries(data: FinanceData, preferences: Preferences) {
   )
   const trendEnd = trendMonths[trendMonths.length - 1]
   const trendCategories = useMemo(
-    () => categoryComparison(convertedCategoryParts, trendEnd, 6),
-    [convertedCategoryParts, trendEnd],
+    () =>
+      categoryComparison(
+        convertedCategoryParts.map(t => ({ ...t, category: mainCategory(categories, t.category_id)?.name ?? t.category })),
+        trendEnd,
+        6,
+      ),
+    [convertedCategoryParts, trendEnd, categories],
   )
   const budgetCategories = categories.filter(c => c.kind === 'expense' || c.kind === 'both')
-  const dashboardCategories = useMemo(
-    () =>
-      Object.entries(
-        hasUnavailableFx
-          ? {}
-          : categoryParts
-              .filter(t => t.type === 'expense' && t.occurred_on.startsWith(dashboardMonth))
-              .reduce<Record<string, number>>((acc, t) => {
-                const k = t.category || 'Senza categoria'
-                acc[k] = (acc[k] || 0) + (toDisplay(Number(t.amount), accountCurrency(t.account_id, t.currency)) ?? 0)
-                return acc
-              }, {}),
-      ).sort((a, b) => b[1] - a[1]),
-    [categoryParts, dashboardMonth, accounts, displayCurrency, currencyRate, hasUnavailableFx],
-  )
-
-  const filtered = useMemo(() => filterTransactions(transactions, filters), [transactions, filters])
+  const filtered = useMemo(() => filterTransactions(transactions, filters, categories), [transactions, filters, categories])
   const reportRows = statTransactions.filter(t => t.occurred_on.startsWith(reportMonth))
   const reportIncome = reportRows
     .filter(t => t.type === 'income')
@@ -164,17 +154,27 @@ export function useSummaries(data: FinanceData, preferences: Preferences) {
   const reportExpense = reportRows
     .filter(t => t.type === 'expense')
     .reduce((s, t) => s + (toDisplay(Number(t.amount), accountCurrency(t.account_id, t.currency)) ?? 0), 0)
-  const categoryTotals = Object.entries(
-    expandSplits(reportRows)
-      .filter(t => t.type !== 'transfer')
-      .reduce<Record<string, number>>((a, t) => {
-        const k = t.category || 'Senza categoria'
-        a[k] =
-          (a[k] || 0) +
-          (t.type === 'income' ? 1 : -1) * (toDisplay(Number(t.amount), accountCurrency(t.account_id, t.currency)) ?? 0)
-        return a
-      }, {}),
-  ).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
+  /** Uscite o entrate del mese scelto, per categoria principale e sottocategoria. */
+  const reportGroups = (type: 'expense' | 'income') =>
+    groupByMain(
+      convertedCategoryParts.filter(t => t.type === type && t.occurred_on.startsWith(reportMonth)),
+      categories,
+    )
+  /** Riepilogo in una frase del mese indicato, null se è vuoto o manca il cambio. */
+  function monthRecap(month: string, format: (n: number) => string): string | null {
+    if (hasUnavailableFx) return null
+    const [before, now] = monthlyIncomeExpense(convertedTransactions, lastMonths(month, 2))
+    if (!now.income && !now.expense) return null
+    const change = now.expense - before.expense
+    const top = groupByMain(convertedCategoryParts.filter(t => t.type === 'expense' && t.occurred_on.startsWith(month)), categories)[0]
+    return [
+      `Entrati ${format(now.income)}, usciti ${format(now.expense)}.`,
+      before.expense > 0 && Math.abs(change) >= 1 ? `${format(Math.abs(change))} ${change > 0 ? 'in più' : 'in meno'} del mese prima.` : '',
+      top ? `Di più in ${top.name}: ${format(top.amount)}.` : '',
+    ]
+      .filter(Boolean)
+      .join(' ')
+  }
   const calendarTransactions = transactions.filter(t => t.occurred_on.startsWith(calendarMonth))
   const scheduledOccurrences = recurring
     .flatMap(rule => recurringDatesInMonth(rule, calendarMonth).map(occurred_on => ({ rule, occurred_on })))
@@ -207,12 +207,12 @@ export function useSummaries(data: FinanceData, preferences: Preferences) {
     trendEnd,
     trendCategories,
     budgetCategories,
-    dashboardCategories,
     filtered,
     reportRows,
     reportIncome,
     reportExpense,
-    categoryTotals,
+    reportGroups,
+    monthRecap,
     calendarTransactions,
     scheduledOccurrences,
   }

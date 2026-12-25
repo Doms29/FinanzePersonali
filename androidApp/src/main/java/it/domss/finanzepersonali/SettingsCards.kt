@@ -61,7 +61,7 @@ internal fun BackupCard(data: FinanceData) {
     }
     val jsonLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri -> save(uri, "Backup completo") { FinanceBackup.json(data) } }
     val csvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri -> save(uri, "File CSV dei movimenti") { FinanceBackup.transactionsCsv(data) } }
-    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(24.dp)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(Icons.Default.Backup, null, tint = Mint)
@@ -77,7 +77,7 @@ internal fun BackupCard(data: FinanceData) {
                 Icon(Icons.Default.Description, null); Spacer(Modifier.width(8.dp)); Text("Esporta movimenti (CSV)", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Mint, trackColor = Hairline)
-            if (message.isNotBlank()) Text(message, color = if (failed) Color(0xFFFFA0A5) else Mint, fontSize = 12.sp)
+            if (message.isNotBlank()) Text(message, color = if (failed) Danger else Mint, fontSize = 12.sp)
             Text("Il JSON contiene tutti i dati (anche budget e categorie) nello stesso formato del sito. Il CSV si apre con Excel o Fogli Google.", color = Muted, fontSize = 12.sp)
         }
     }
@@ -112,7 +112,7 @@ internal fun NotificationSettingsCard() {
             Switch(checked = checked, onCheckedChange = onChange, colors = SwitchDefaults.colors(checkedThumbColor = AccentForeground, checkedTrackColor = Mint))
         }
     }
-    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(24.dp)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(Icons.Default.NotificationsActive, null, tint = Mint)
@@ -121,7 +121,7 @@ internal fun NotificationSettingsCard() {
             SwitchRow("Scadenze di domani", "Promemoria la sera prima di ogni scadenza", due) { v -> change(v) { settings.due = v; due = v } }
             SwitchRow("Saldo sotto zero", "Se il saldo previsto a fine mese è negativo", negative) { v -> change(v) { settings.negativeBalance = v; negative = v } }
             SwitchRow("Budget", "All’80% e quando superi il limite", budget) { v -> change(v) { settings.budgets = v; budget = v } }
-            if (message.isNotBlank()) Text(message, color = Color(0xFFFFA0A5), fontSize = 12.sp)
+            if (message.isNotBlank()) Text(message, color = Danger, fontSize = 12.sp)
             if (due || negative || budget) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedButton(onClick = {
                     if (FinanceNotifications.hasPermission(context)) { FinanceNotifications.sendTest(context); message = "" }
@@ -137,7 +137,7 @@ internal fun NotificationSettingsCard() {
 internal fun BiometricSettingCard(enabled: Boolean, onChange: (Boolean) -> Unit) {
     val context = LocalContext.current
     val availability = remember { BiometricLock.availability(context) }
-    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(24.dp)) {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(Icons.Default.Fingerprint, null, tint = Mint)
             Column(Modifier.weight(1f)) {
@@ -169,7 +169,7 @@ internal fun BiometricSettingCard(enabled: Boolean, onChange: (Boolean) -> Unit)
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(24.dp)) {
             Column(Modifier.fillMaxWidth().padding(20.dp).heightIn(max = 720.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column { Text("PERSONALIZZA", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp); Text("Colore d’accento", fontSize = 21.sp, fontWeight = FontWeight.Bold) }
+                    Column { Text("Colore d’accento", fontSize = 21.sp, fontWeight = FontWeight.Bold) }
                     IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Chiudi", tint = Muted) }
                 }
                 Text("Regola tonalità, saturazione e luminosità. La scelta vale su questo dispositivo.", color = Muted, fontSize = 13.sp)
@@ -195,7 +195,7 @@ internal fun BiometricSettingCard(enabled: Boolean, onChange: (Boolean) -> Unit)
                         drawCircle(Color.White, 11.dp.toPx(), marker, style = Stroke(3.dp.toPx()))
                         drawCircle(selected, 8.dp.toPx(), marker)
                     }
-                    Surface(Modifier.weight(.65f).height(90.dp), color = selected, shape = RoundedCornerShape(16.dp)) { Column(Modifier.fillMaxSize().padding(13.dp), verticalArrangement = Arrangement.Center) { Text("Anteprima", color = if (selected.luminance() > .42f) Ink else Color.White, fontWeight = FontWeight.Bold); Text("Accenti dell’app", color = if (selected.luminance() > .42f) Ink else Color.White, fontSize = 11.sp) } }
+                    Surface(Modifier.weight(.65f).height(90.dp), color = selected, shape = RoundedCornerShape(16.dp)) { Column(Modifier.fillMaxSize().padding(13.dp), verticalArrangement = Arrangement.Center) { Text("Anteprima", color = if (selected.luminance() > .42f) Color(0xFF0B1220) else Color.White, fontWeight = FontWeight.Bold); Text("Accenti dell’app", color = if (selected.luminance() > .42f) Color(0xFF0B1220) else Color.White, fontSize = 11.sp) } }
                 }
                 Text("Luminosità", color = Muted, fontSize = 12.sp)
                 Slider(value = brightness, onValueChange = { brightness = it; hex = accentHex(Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, saturation, it)))) }, valueRange = 0f..1f, colors = SliderDefaults.colors(thumbColor = selected, activeTrackColor = selected))
@@ -205,7 +205,7 @@ internal fun BiometricSettingCard(enabled: Boolean, onChange: (Boolean) -> Unit)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { presets.drop(5).forEach { preset -> Surface(Modifier.size(35.dp).clickable { chooseColor(preset) }, color = parseAccentColor(preset), shape = RoundedCornerShape(50)) {} } }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { chooseColor(DEFAULT_ACCENT_HEX) }, modifier = Modifier.weight(1f)) { Text("Ripristina verde") }
-                    Button(onClick = { onApply(selectedHex) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = selected, contentColor = if (selected.luminance() > .42f) Ink else Color.White)) { Text("Applica") }
+                    Button(onClick = { onApply(selectedHex) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = selected, contentColor = if (selected.luminance() > .42f) Color(0xFF0B1220) else Color.White)) { Text("Applica") }
                 }
             }
         }

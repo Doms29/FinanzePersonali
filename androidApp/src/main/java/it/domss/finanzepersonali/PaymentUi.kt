@@ -29,25 +29,24 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-private val Warning = Color(0xFFFFD08A)
 
 /** Elenco "Da confermare": i pagamenti letti dalle notifiche di Revolut che aspettano una risposta. */
-@Composable internal fun PaymentList(events: List<PaymentEvent>, data: FinanceData, inbox: PaymentInbox, busy: Boolean, modifier: Modifier,
+@Composable internal fun PaymentList(events: List<PaymentEvent>, data: FinanceData, inbox: PaymentInbox, busy: Boolean, bottom: androidx.compose.ui.unit.Dp,
     onAdd: (List<Pair<PaymentEvent, PaymentProposal.Planned?>>) -> Unit, onEdit: (PaymentEvent) -> Unit, onIgnore: (PaymentEvent) -> Unit) {
-    if (events.isEmpty()) { EmptyState("Niente da confermare", if (inbox.enabled) "I prossimi pagamenti Revolut appariranno qui." else "Attiva “Pagamenti Revolut” nella pagina Altro.", modifier); return }
+    if (events.isEmpty()) { EmptyState("Niente da confermare", if (inbox.enabled) "I prossimi pagamenti Revolut appariranno qui." else "Attiva “Pagamenti Revolut” nelle Impostazioni."); return }
     val account = revolutAccount(data, inbox.accountId)
     val proposals = remember(events, data) { events.associate { it.id to account?.let { a -> proposePayment(it, data, a.s("id"), inbox.learned) } } }
     val simple = events.filter { proposals[it.id] is PaymentProposal.New }
-    LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (account == null) item { Text("Scegli prima il conto in Altro → Pagamenti Revolut.", color = Warning, fontSize = 13.sp) }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, bottom), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (account == null) item { Text("Scegli prima il conto in Impostazioni → Pagamenti Revolut.", color = Warning, fontSize = 13.sp) }
         if (simple.size > 1) item { Button(onClick = { onAdd(simple.map { it to null }) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(if (simple.size == events.size) "Aggiungi tutti (${simple.size})" else "Aggiungi i ${simple.size} senza dubbi") } }
         items(events, key = { it.id }) { event ->
             val proposal = proposals[event.id]
-            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(17.dp)) {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(24.dp)) {
                 Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) { Text(event.merchant, fontWeight = FontWeight.SemiBold); Text(formatDate(event.date) + (event.pocket?.let { " · $it" } ?: ""), color = Muted, fontSize = 12.sp) }
-                        Text(signedAmount(event.type, money(event.amount, event.currency)), color = if (event.type == "income") Mint else Color(0xFFFF8288), fontWeight = FontWeight.Bold)
+                        Text(signedAmount(event.type, money(event.amount, event.currency)), color = if (event.type == "income") Mint else Danger, fontWeight = FontWeight.Bold)
                     }
                     Text(proposalText(event, proposal), color = if (proposal is PaymentProposal.Duplicate) Warning else Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
                     if (proposal is PaymentProposal.Planned) {
@@ -60,16 +59,6 @@ private val Warning = Color(0xFFFFD08A)
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable internal fun PendingPaymentsCard(count: Int, onOpen: () -> Unit) {
-    Card(onClick = onOpen, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.Inbox, null, tint = Mint); Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) { Text(if (count == 1) "1 pagamento da confermare" else "$count pagamenti da confermare", fontWeight = FontWeight.SemiBold); Text("Letti dalle notifiche di Revolut", color = Muted, fontSize = 12.sp) }
-            Icon(Icons.Default.ChevronRight, null, tint = Muted)
         }
     }
 }
@@ -98,7 +87,7 @@ internal fun PaymentSettingsCard(data: FinanceData) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { access = PaymentNotifications.hasAccess(context); last = inbox.lastRead; canNotify = FinanceNotifications.hasPermission(context) }
     val target = revolutAccount(data, account)
 
-    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(24.dp)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(Icons.Default.Bolt, null, tint = Mint)

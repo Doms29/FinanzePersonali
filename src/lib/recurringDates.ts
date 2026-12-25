@@ -12,6 +12,8 @@ export type CalendarRecurringRule = {
   active: boolean
   day_of_month: number
   end_date: string | null
+  /** Spesa annuale (o comunque non mensile) da mettere da parte un po' alla volta. */
+  spread_monthly?: boolean | null
 }
 
 function dateFromISO(value: string): Date {

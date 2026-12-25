@@ -11,24 +11,10 @@ import { useState } from 'react'
 export function useCategoryActions({ session, messages, data }: ActionContext, displayCurrency: Currency) {
   const { setBusy, setError, setNotice } = messages
   const { budgets, loadAll } = data
-  const [categoryForm, setCategoryForm] = useState({ name: '', kind: 'both' })
   const emptyBudget = () => ({ category_id: '', amount: '', currency: displayCurrency as Currency })
   const [budgetForm, setBudgetForm] = useState(emptyBudget)
   const [editingBudget, setEditingBudget] = useState<string | null>(null)
 
-  async function addCategory(e: FormEvent) {
-    e.preventDefault()
-    if (!supabase || !session || !categoryForm.name.trim()) return
-    const { error } = await supabase
-      .from('categories')
-      .insert({ user_id: session.user.id, name: categoryForm.name.trim(), kind: categoryForm.kind })
-    if (error) setError(error.message)
-    else {
-      setCategoryForm({ name: '', kind: 'both' })
-      setNotice('Categoria aggiunta.')
-      await loadAll()
-    }
-  }
   async function saveBudget(e: FormEvent) {
     e.preventDefault()
     if (!supabase || !session) return
@@ -86,7 +72,7 @@ export function useCategoryActions({ session, messages, data }: ActionContext, d
     if (
       !supabase ||
       !window.confirm(
-        `Eliminare questa categoria?${hasBudget ? ' Verrà eliminato anche il suo budget mensile.' : ''} Lo storico dei movimenti manterrà il testo della categoria.`,
+        `Eliminare questa categoria?${hasBudget ? ' Verrà eliminato anche il suo budget mensile.' : ''} I movimenti restano, con il nome scritto. Le sue sottocategorie diventano principali.`,
       )
     )
       return
@@ -99,14 +85,11 @@ export function useCategoryActions({ session, messages, data }: ActionContext, d
   }
 
   return {
-    categoryForm,
-    setCategoryForm,
     emptyBudget,
     budgetForm,
     setBudgetForm,
     editingBudget,
     setEditingBudget,
-    addCategory,
     saveBudget,
     editBudget,
     deleteBudget,

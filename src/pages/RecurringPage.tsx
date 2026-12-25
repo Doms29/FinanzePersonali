@@ -2,13 +2,16 @@ import type { Currency } from '../lib/currency'
 import type { Recurring, TxType } from '../types'
 import { CheckCheck, Pencil, RefreshCw, Trash2 } from 'lucide-react'
 import { SettleRecurringDialog } from '../components/SettleRecurringDialog'
-import { dateLabel, emptyRecurring, kindLabel } from '../lib/format'
+import { dateLabel, emptyRecurring, euro, kindLabel } from '../lib/format'
 import { settleLabel } from '../lib/recurringSettlement'
+import { CategoryOptions, CategoryTile } from '../components/CategoryIcon'
+import { endDateForInstalments, instalmentsLeft, monthlyShare, spreadMonths } from '../lib/moneyTools'
 import { useFinance } from '../state/FinanceContext'
 
 export function RecurringPage() {
   const {
     accounts,
+    categories,
     recurring,
     busy,
     recForm,
@@ -25,13 +28,21 @@ export function RecurringPage() {
     setSettlingRule,
     settleRecurring,
   } = useFinance()
+  const draft = {
+    ...recForm,
+    amount: Number(recForm.amount) || 0,
+    interval_count: Number(recForm.interval_count) || 1,
+    end_date: recForm.end_date || null,
+    active: true,
+  }
+  const left = recForm.type === 'expense' ? instalmentsLeft(draft) : null
+  const currency = recForm.account_id ? accountCurrency(recForm.account_id) : recForm.currency
   return (
     <>
       <section className="page-section">
         <div className="page-heading">
           <div>
-            <p className="eyebrow">PIANIFICAZIONE</p>
-            <h1>Movimenti ricorrenti</h1>
+            <h1>In arrivo</h1>
             <p className="muted">
               Stipendio, affitto, abbonamenti: vengono aggiunti da soli ai movimenti nel giorno previsto. Se qualcosa
               arriva prima, usa “Già ricevuto” o “Già pagato” e non verrà contato due volte.
@@ -78,7 +89,11 @@ export function RecurringPage() {
                 </div>
               </div>
               <label>Categoria</label>
-              <input value={recForm.category} onChange={e => setRecForm({ ...recForm, category: e.target.value })} />
+              <select value={recForm.category} onChange={e => setRecForm({ ...recForm, category: e.target.value })}>
+                <option value="">Senza categoria</option>
+                {recForm.category && !categories.some(c => c.name === recForm.category) && <option>{recForm.category}</option>}
+                <CategoryOptions categories={categories} type={recForm.type} by="name" />
+              </select>
               <label>Conto</label>
               <select
                 value={recForm.account_id}
@@ -196,6 +211,33 @@ export function RecurringPage() {
                   : 'La “Prossima data” vale solo per la prossima volta; dopo si usa il “Giorno abituale”.'}
                 {editingRec ? ' Le modifiche valgono dalle prossime volte: i movimenti già registrati non cambiano.' : ''}
               </p>
+              {recForm.type === 'expense' && (
+                <div className="field">
+                  <label htmlFor="rec-left">Quante rate mancano? (se ha una fine)</label>
+                  <input
+                    id="rec-left"
+                    type="number"
+                    min="1"
+                    max="600"
+                    placeholder="Senza fine"
+                    value={left?.count ?? ''}
+                    onChange={e =>
+                      setRecForm({ ...recForm, end_date: Number(e.target.value) > 0 ? endDateForInstalments(draft, Number(e.target.value)) : '' })
+                    }
+                  />
+                  {left && (
+                    <small className="muted">
+                      Ultima il {dateLabel(left.last)}, in tutto {euro(left.total, currency)} ancora da pagare.
+                    </small>
+                  )}
+                </div>
+              )}
+              {recForm.type === 'expense' && spreadMonths(draft) !== null && (
+                <label className="check-label">
+                  <input type="checkbox" checked={recForm.spread_monthly} onChange={e => setRecForm({ ...recForm, spread_monthly: e.target.checked })} /> Metti da parte {euro(monthlyShare(draft) ?? 0, currency)} al mese (tolti da
+                  “Puoi spendere”)
+                </label>
+              )}
               <label className="check-label">
                 <input
                   type="checkbox"
@@ -229,6 +271,7 @@ export function RecurringPage() {
             </div>
             {recurring.map(r => (
               <div className="management-row" key={r.id}>
+                <CategoryTile category={categories.find(c => c.name.toLowerCase() === r.category?.toLowerCase())} categories={categories} />
                 <div className="grow">
                   <b>
                     {r.description}
@@ -236,17 +279,14 @@ export function RecurringPage() {
                   </b>
                   <small>
                     {kindLabel(r.type)} ·{' '}
-                    {r.frequency === 'weekly'
-                      ? `Ogni ${r.interval_count ?? 1} settiman${(r.interval_count ?? 1) === 1 ? 'a' : 'e'}`
-                      : r.frequency === 'monthly'
-                        ? `Ogni ${r.interval_count ?? 1} mes${(r.interval_count ?? 1) === 1 ? 'e' : 'i'}`
-                        : `Ogni ${r.interval_count ?? 1} ann${(r.interval_count ?? 1) === 1 ? 'o' : 'i'}`}{' '}
+                    {every(r)}{' '}
                     {r.active ? `· Prossima data: ${dateLabel(r.next_due)}` : ''}
                   </small>
                   <small>
                     {r.category ?? 'Senza categoria'} ·{' '}
                     {accounts.find(a => a.id === r.account_id)?.name ?? 'Nessun conto'}
                   </small>
+                  <RuleExtra rule={r} />
                 </div>
                 <strong className={r.type === 'income' ? 'green' : r.type === 'expense' ? 'red' : 'neutral'}>
                   {r.type === 'income' ? '+' : r.type === 'expense' ? '−' : '↔ '}
@@ -295,4 +335,25 @@ export function RecurringPage() {
       )}
     </>
   )
+}
+
+/** Rate che mancano e quota da mettere da parte. */
+function RuleExtra({ rule }: { rule: Recurring }) {
+  const left = instalmentsLeft({ ...rule, active: rule.active })
+  const share = rule.active && rule.spread_monthly ? monthlyShare(rule) : null
+  const currency = rule.currency === 'USD' ? 'USD' : 'EUR'
+  if (!left && share === null) return null
+  return (
+    <small>
+      {left && (left.count === 1 ? 'Ultima rata' : `Mancano ${left.count} rate, ${euro(left.total, currency)} in tutto`)}
+      {left && share !== null && ' · '}
+      {share !== null && `Da parte ${euro(share, currency)} al mese`}
+    </small>
+  )
+}
+
+function every(r: Recurring): string {
+  const n = r.interval_count ?? 1
+  const [one, many] = { weekly: ['settimana', 'settimane'], monthly: ['mese', 'mesi'], yearly: ['anno', 'anni'] }[r.frequency]
+  return n === 1 ? `Ogni ${one}` : `Ogni ${n} ${many}`
 }

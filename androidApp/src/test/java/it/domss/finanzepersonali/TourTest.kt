@@ -19,8 +19,7 @@ class TourTest {
 
     @Test fun tourStartsWithWelcomeAndUsesOnlyKnownPages() {
         assertEquals(null, ANDROID_TOUR.first().target)
-        val pages = setOf("Panoramica", "Movimenti", "Conti", "Altro")
-        assertTrue(ANDROID_TOUR.all { it.page in pages })
+        assertTrue(ANDROID_TOUR.all { it.page.main })
         assertTrue(ANDROID_TOUR.all { it.title.isNotBlank() && it.text.length in 20..260 })
     }
 }

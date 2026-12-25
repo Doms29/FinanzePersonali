@@ -1,20 +1,23 @@
-import type { Currency } from './lib/currency'
+import type { Tab } from './types'
 import { AccentColorPicker } from './components/AccentColorPicker'
 import { AccountsPage } from './pages/AccountsPage'
+import { BudgetsPage } from './pages/BudgetsPage'
 import { CalendarPage } from './pages/CalendarPage'
 import { CategoriesPage } from './pages/CategoriesPage'
-import { CheckCircle2, Download, LogOut, Palette, RefreshCw, Wallet, X } from 'lucide-react'
+import { CheckCircle2, Eye, EyeOff, Plus, RefreshCw, Settings, Wallet, X } from 'lucide-react'
+import { EntryWizard } from './components/EntryWizard'
 import { FinanceContext, useFinance } from './state/FinanceContext'
 import { GoalsPage } from './pages/GoalsPage'
 import { ImportPage } from './pages/ImportPage'
 import { InstallCard } from './InstallCard'
 import { OverviewPage } from './pages/OverviewPage'
+import { PeoplePage } from './pages/PeoplePage'
 import { RecurringPage } from './pages/RecurringPage'
 import { ReportsPage } from './pages/ReportsPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { TransactionsPage } from './pages/TransactionsPage'
 import { isConfigured } from './lib/supabase'
-import { useFinanceApp } from './state/useFinanceApp'
+import { SECTIONS, useFinanceApp } from './state/useFinanceApp'
 
 export default function App() {
   const app = useFinanceApp()
@@ -40,15 +43,16 @@ function AppRoot() {
     resetPasswordMode,
     tab,
     setTab,
-    displayCurrency,
-    setDisplayCurrency,
     accentColor,
     setAccentColor,
     showAccentPicker,
     setShowAccentPicker,
-    currencyRate,
-    rateMessage,
     loading,
+    amountsHidden,
+    hideAmounts,
+    entry,
+    setEntry,
+    newEntry,
     busy,
     error,
     notice,
@@ -75,10 +79,7 @@ function AppRoot() {
     resetPassword,
     saveNewPassword,
     loginWithPasskey,
-    logout,
-    backupJson,
     saveGoalSaving,
-    nav,
   } = useFinance()
   if (!isConfigured)
     return (
@@ -243,6 +244,14 @@ function AppRoot() {
       </main>
     )
 
+  const section = SECTIONS.find(item => item.id === tab || item.tabs.some(([id]) => id === tab))
+  const tabs = section?.tabs ?? []
+  const open = (id: Tab) => {
+    setTab(id)
+    setError('')
+    setNotice('')
+  }
+
   return (
     <main className="app">
       <header className="app-header">
@@ -255,74 +264,40 @@ function AppRoot() {
             <span>Il tuo quadro finanziario</span>
           </div>
         </div>
+        <nav className="main-nav" aria-label="Pagine">
+          {SECTIONS.slice(0, 2).map(item => (
+            <NavButton key={item.id} {...item} current={section} onOpen={open} />
+          ))}
+          <button className="nav-plus" onClick={() => newEntry()} aria-label="Registra un movimento">
+            <Plus size={24} />
+            <span>Nuovo</span>
+          </button>
+          {SECTIONS.slice(2).map(item => (
+            <NavButton key={item.id} {...item} current={section} onOpen={open} />
+          ))}
+        </nav>
         <div className="header-actions">
-          <label className="currency-setting">
-            Mostra in
-            <select
-              aria-label="Valuta dei riepiloghi"
-              value={displayCurrency}
-              onChange={event => setDisplayCurrency(event.target.value as Currency)}
-            >
-              <option value="EUR">EUR €</option>
-              <option value="USD">USD $</option>
-            </select>
-          </label>
-          <div className="cloud-pill">
-            <span />
-            {loading ? 'Aggiornamento dati…' : 'Sincronizzato sul cloud'}
-          </div>
-          <button
-            className="icon-btn"
-            onClick={() => setShowAccentPicker(true)}
-            title="Personalizza colore"
-            aria-label="Personalizza colore d’accento"
-          >
-            <Palette size={17} />
+          <button className="icon-btn" onClick={() => hideAmounts(!amountsHidden)} aria-label={amountsHidden ? 'Mostra gli importi' : 'Nascondi gli importi'}>
+            {amountsHidden ? <EyeOff size={17} /> : <Eye size={17} />}
           </button>
-          <button
-            className="icon-btn"
-            onClick={backupJson}
-            title="Scarica backup dati"
-            aria-label="Scarica backup dati"
-          >
-            <Download size={17} />
+          <button className="icon-btn" onClick={() => void loadAll()} disabled={loading} title="Aggiorna" aria-label="Aggiorna dati">
+            <RefreshCw size={17} className={loading ? 'spin' : ''} />
           </button>
-          <button className="icon-btn" onClick={() => void loadAll()} title="Aggiorna" aria-label="Aggiorna dati">
-            <RefreshCw size={17} />
-          </button>
-          <button className="icon-btn" onClick={() => void logout()} title="Esci" aria-label="Esci dall’account">
-            <LogOut size={17} />
+          <button className={`icon-btn ${tab === 'settings' ? 'active' : ''}`} onClick={() => open('settings')} title="Impostazioni" aria-label="Impostazioni">
+            <Settings size={17} />
           </button>
         </div>
       </header>
-      {currencyRate && (
-        <p className="currency-note">
-          Cambio indicativo {currencyRate.date}: 1 EUR = {currencyRate.eurToUsd.toFixed(4)} USD · Fonte: Frankfurter
-          (tassi di riferimento)
-        </p>
-      )}
-      {rateMessage && (
-        <div className="notice-banner" role="status">
-          {rateMessage}
+      <InstallCard />
+      {tabs.length > 0 && (
+        <div className="segments sub-nav" role="group" aria-label={section?.label}>
+          {tabs.map(([id, label]) => (
+            <button key={id} aria-pressed={tab === id} onClick={() => open(id)}>
+              {label}
+            </button>
+          ))}
         </div>
       )}
-      <InstallCard />
-      <nav className="main-nav">
-        {nav.map(([id, label, Icon]) => (
-          <button
-            key={id}
-            className={tab === id ? 'active' : ''}
-            onClick={() => {
-              setTab(id)
-              setError('')
-              setNotice('')
-            }}
-          >
-            <Icon size={16} />
-            {label}
-          </button>
-        ))}
-      </nav>
       {error && (
         <div className="error-banner" role="alert">
           {error}
@@ -382,7 +357,9 @@ function AppRoot() {
       {tab === 'transactions' && <TransactionsPage />}
       {tab === 'accounts' && <AccountsPage />}
       {tab === 'recurring' && <RecurringPage />}
+      {tab === 'budgets' && <BudgetsPage />}
       {tab === 'goals' && <GoalsPage />}
+      {tab === 'people' && <PeoplePage />}
       {tab === 'calendar' && <CalendarPage />}
       {tab === 'reports' && <ReportsPage />}
       {tab === 'categories' && <CategoriesPage />}
@@ -457,10 +434,21 @@ function AppRoot() {
           </section>
         </div>
       )}
+      {entry && <EntryWizard start={entry} onClose={() => setEntry(null)} />}
       {showAccentPicker && (
         <AccentColorPicker value={accentColor} onClose={() => setShowAccentPicker(false)} onApply={setAccentColor} />
       )}
       <footer>Finanze Personali Cloud · I tuoi dati sono privati e accessibili solo dal tuo account.</footer>
     </main>
+  )
+}
+
+function NavButton({ id, label, Icon, current, onOpen }: (typeof SECTIONS)[number] & { current?: (typeof SECTIONS)[number]; onOpen: (id: Tab) => void }) {
+  const active = current?.id === id
+  return (
+    <button className={active ? 'active' : ''} aria-current={active ? 'page' : undefined} onClick={() => onOpen(id)}>
+      <Icon size={20} />
+      <span>{label}</span>
+    </button>
   )
 }

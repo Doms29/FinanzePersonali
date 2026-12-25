@@ -21,20 +21,20 @@ internal fun budgetLinesFor(data: FinanceData, month: String, quote: FxQuote?): 
     data.budgets.map { BudgetInput(it.s("id"), it.s("category_id"), it.d("amount"), it.s("currency", "EUR")) },
     data.categories.associate { it.s("id") to it.s("name") },
     expandSplits(withoutAdjustments(data.transactions)).map { BudgetTx(it.s("type"), it.d("amount"), currencyForAccount(data, it.s("account_id").ifBlank { null }, it.s("currency", "EUR")), it.s("occurred_on"), it.s("category_id").ifBlank { null }, it.s("category").ifBlank { null }) },
-    month, quote?.eurToUsd,
+    month, quote?.eurToUsd, data.categories.filter { it.s("parent_id").isNotEmpty() }.associate { it.s("id") to it.s("parent_id") },
 )
 
 /** Riga di un budget: nome, importi, barra colorata (verde, arancione dall'80%, rossa oltre il limite). */
 
 @Composable internal fun BudgetLineView(line: BudgetLine, actions: (@Composable () -> Unit)? = null) {
-    val warning = Color(0xFFF5B453); val over = Color(0xFFFF7B82)
+    val warning = Warning; val over = Danger
     val barColor = when (line.status) { BudgetStatus.OVER -> over; BudgetStatus.WARNING -> warning; BudgetStatus.OK -> Mint }
     val currency = line.budget.currency
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(line.categoryName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(line.spent?.let { "${money(it, currency)} di ${money(line.budget.amount, currency)}" } ?: "Limite ${money(line.budget.amount, currency)}", color = Muted, fontSize = 12.sp)
+                Text(line.spent?.let { "${cash(it, currency)} di ${cash(line.budget.amount, currency)}" } ?: "Limite ${cash(line.budget.amount, currency)}", color = Muted, fontSize = 12.sp)
             }
             actions?.invoke()
         }
@@ -42,8 +42,8 @@ internal fun budgetLinesFor(data: FinanceData, month: String, quote: FxQuote?): 
         Text(
             when {
                 line.spent == null -> "Riepilogo sospeso: manca il cambio di riferimento."
-                line.status == BudgetStatus.OVER -> "Superato di ${money(-(line.remaining ?: 0.0), currency)}"
-                else -> "Restano ${money(line.remaining ?: 0.0, currency)} · ${((line.ratio ?: 0.0) * 100).toInt()}% usato"
+                line.status == BudgetStatus.OVER -> "Superato di ${cash(-(line.remaining ?: 0.0), currency)}"
+                else -> "Restano ${cash(line.remaining ?: 0.0, currency)} · ${percent(line.ratio ?: 0.0)}% usato"
             },
             color = when (line.status) { BudgetStatus.OVER -> over; BudgetStatus.WARNING -> warning; BudgetStatus.OK -> Muted }, fontSize = 12.sp,
         )
@@ -51,35 +51,23 @@ internal fun budgetLinesFor(data: FinanceData, month: String, quote: FxQuote?): 
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
-internal fun BudgetDialog(data: FinanceData, initial: JsonObject?, onDismiss: () -> Unit, onSave: (String, String?, JsonObject) -> Unit) {
-    val itemId = initial?.s("id")
+internal fun BudgetDialog(app: AppModel, item: JsonObject?, onDismiss: () -> Unit) {
+    val data = app.data
     val used = data.budgets.map { it.s("category_id") }.toSet()
-    val choices = data.categories.filter { it.s("kind") in listOf("expense", "both") && (it.s("id") == initial?.s("category_id") || it.s("id") !in used) }
-    var categoryId by remember(itemId) { mutableStateOf(initial?.s("category_id") ?: "") }
-    var amount by remember(itemId) { mutableStateOf(initial?.d("amount")?.let { String.format(Locale.ITALY, "%.2f", it) } ?: "") }
-    var currency by remember(itemId) { mutableStateOf(initial?.s("currency", "EUR") ?: "EUR") }
-    var open by remember { mutableStateOf(false) }
-    var inputError by remember { mutableStateOf("") }
-    AlertDialog(onDismissRequest = onDismiss, containerColor = Panel, title = { Text(if (itemId == null) "Nuovo budget mensile" else "Modifica budget", fontWeight = FontWeight.Bold) }, text = {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (choices.isEmpty()) Text("Crea prima una categoria di uscita, oppure tutte le categorie hanno già un budget.", color = Muted)
-            else ExposedDropdownMenuBox(expanded = open && itemId == null, onExpandedChange = { if (itemId == null) open = it }) {
-                OutlinedTextField(data.categories.firstOrNull { it.s("id") == categoryId }?.s("name") ?: "Scegli una categoria", {}, Modifier.menuAnchor().fillMaxWidth(), label = { Text("Categoria di uscita") }, readOnly = true, enabled = itemId == null, trailingIcon = { if (itemId == null) ExposedDropdownMenuDefaults.TrailingIcon(open) })
-                ExposedDropdownMenu(open && itemId == null, { open = false }) { choices.forEach { c -> DropdownMenuItem(text = { Text(c.s("name")) }, onClick = { categoryId = c.s("id"); open = false }) } }
-            }
-            OutlinedTextField(amount, { amount = it }, Modifier.fillMaxWidth(), label = { Text("Limite mensile") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { Text("Valuta", color = Muted); listOf("EUR", "USD").forEach { code -> FilterChip(selected = currency == code, onClick = { currency = code }, label = { Text(code) }) } }
-            Text("Il limite vale per ogni mese. La barra diventa arancione all’80% e rossa quando lo superi.", color = Muted, fontSize = 12.sp)
-            if (inputError.isNotBlank()) Text(inputError, color = Color(0xFFFF8288), fontSize = 13.sp)
-        }
-    }, confirmButton = { TextButton(onClick = {
-        // Come parseEuroAmount del sito: con la virgola i punti sono migliaia ("1.250,50"), altrimenti il punto è decimale.
-        val raw = amount.trim().replace(" ", "")
-        val value = (if (raw.contains(',')) raw.replace(".", "").replace(',', '.') else raw).toDoubleOrNull()
-        inputError = ""
-        if (categoryId.isBlank()) { inputError = "Scegli la categoria del budget."; return@TextButton }
-        if (value == null || value <= 0) { inputError = "Inserisci un importo mensile maggiore di zero."; return@TextButton }
-        onSave("budgets", itemId, json("category_id" to categoryId, "amount" to value, "currency" to currency))
-    }, enabled = choices.isNotEmpty()) { Text("Salva", color = Mint, fontWeight = FontWeight.Bold) } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla", color = Muted) } })
+    val options = categoryOptions(data, "expense").filter { it.first == item?.s("category_id") || it.first !in used }
+    var category by remember { mutableStateOf(item?.s("category_id").orEmpty()) }
+    var amount by remember { mutableStateOf(item?.d("amount")?.let(::fieldAmount) ?: "") }
+    var currency by remember { mutableStateOf(item?.s("currency", "EUR") ?: "EUR") }
+    var error by remember { mutableStateOf("") }
+    FormDialog(if (item == null) "Nuovo budget mensile" else "Modifica budget", error.ifEmpty { app.error }, app.loading, onDismiss, {
+        val value = parseBalance(amount)?.takeIf { it > 0 }
+        error = if (category.isEmpty()) "Scegli la categoria." else if (value == null) "Scrivi un importo maggiore di zero." else ""
+        if (error.isEmpty()) app.save("budgets", item?.s("id"), json("category_id" to category, "amount" to value, "currency" to currency), onDismiss)
+    }, canSave = options.isNotEmpty()) {
+        if (options.isEmpty()) Text("Crea prima una categoria di uscita, oppure tutte hanno già un budget.", color = Muted)
+        else Dropdown("Categoria", options, category, enabled = item == null) { category = it }
+        Field("Limite al mese", amount, true) { amount = it }
+        Choices(listOf("EUR" to "Euro", "USD" to "Dollari"), currency) { currency = it }
+        Text("Una categoria principale conta anche le sue sottocategorie. La barra diventa arancione all’80% e rossa quando superi il limite.", color = Muted, fontSize = 13.sp)
+    }
 }

@@ -7,29 +7,31 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SpendingWidgetTest {
-    @Test fun showsAmountAndPayday() {
-        val c = widgetContent(Allowance(balance = 8000.0, available = 6382.0, payday = "2026-12-27", reserved = 1618.0), "EUR", fxMissing = false)
-        assertEquals("6.382,00 €", c.amount)
-        assertEquals("fino al 27/12", c.detail)
-        assertFalse(c.negative)
+    private val now = LocalDateTime.of(2026, 12, 9, 18, 0)
+    private val data = FinanceData(
+        accounts = listOf(json("id" to "c", "name" to "Contanti", "opening_balance" to 100), json("id" to "r", "name" to "Revolut", "opening_balance" to 500)),
+        transactions = listOf("2026-12-01", "2026-12-05").map { json("id" to it, "description" to "Caffè", "amount" to 1.2, "type" to "expense", "occurred_on" to it, "account_id" to "c", "category" to "Bar") },
+    )
+    private fun event(id: String, amount: Double, merchant: String) = PaymentEvent(id, "k", "expense", amount, "EUR", merchant, null, "2026-12-09", 1L)
+    private fun state(allowance: Allowance, d: FinanceData = data, events: List<PaymentEvent> = emptyList()) = widgetState(d, allowance, "EUR", emptyList(), events, null, emptyMap(), now)
+
+    @Test fun showsBalancesAndFrequentExpenses() {
+        val s = state(Allowance(597.6, 400.0, "2026-12-27", 197.6))
+        assertEquals(400.0, s.available!!, 0.0); assertEquals("", s.note)
+        assertEquals("c", s.cash!!.id); assertEquals(97.6, s.cash!!.balance, 1e-9); assertEquals("r", s.card!!.id)
+        assertEquals(listOf(WidgetExpense("Caffè", 1.2, "EUR", "c", "Contanti", "Bar", null)), s.frequent)
     }
 
-    @Test fun negativeAmountIsFlagged() {
-        val c = widgetContent(Allowance(balance = 100.0, available = -250.5, payday = "2027-01-05", reserved = 350.5), "EUR", fxMissing = false)
-        assertEquals("-250,50 €", c.amount)
-        assertTrue(c.negative)
+    @Test fun onlyPaymentsWithoutDoubtsAreAddedFromTheWidget() {
+        val recorded = json("id" to "x", "description" to "Conad", "amount" to 20, "type" to "expense", "occurred_on" to "2026-12-09", "account_id" to "r")
+        val s = state(Allowance(1.0, 1.0, null, 0.0), data.copy(transactions = data.transactions + recorded), listOf(event("a", 7.5, "Bar Roma"), event("b", 20.0, "CONAD")))
+        assertTrue(s.payments.first { it.id == "a" }.direct)
+        assertFalse(s.payments.first { it.id == "b" }.direct)
     }
 
-    @Test fun withoutPaydayAsksForSalaryRecurring() {
-        val c = widgetContent(Allowance(balance = 500.0, available = 500.0, payday = null, reserved = null), "USD", fxMissing = false)
-        assertEquals("500,00 USD", c.amount)
-        assertEquals("Aggiungi lo stipendio come ricorrenza", c.detail)
-    }
-
-    @Test fun missingExchangeRateHidesTheAmount() {
-        val c = widgetContent(Allowance(balance = null, available = null, payday = null, reserved = null), "EUR", fxMissing = true)
-        assertEquals("—", c.amount)
-        assertFalse(c.negative)
+    @Test fun explainsWhatIsMissing() {
+        assertEquals("Aggiungi lo stipendio come ricorrenza", state(Allowance(500.0, null, null, null)).note)
+        assertEquals("Manca il cambio EUR/USD: apri l’app", state(Allowance(null, null, null, null)).note)
     }
 
     @Test fun updatedLabelShowsDateOnlyWhenNotToday() {

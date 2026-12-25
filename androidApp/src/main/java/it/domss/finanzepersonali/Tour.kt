@@ -30,29 +30,21 @@ import com.google.gson.JsonObject
 /**
  * Guida interattiva al primo accesso: oscura lo schermo, illumina il punto dell'app di cui parla
  * e apre la scheda giusta. Si ricorda nell'account (user_metadata.onboarding_done), così non
- * ricompare su un altro dispositivo; si può rivedere da Altro → Rivedi la guida.
+ * ricompare su un altro dispositivo; si può rivedere da Impostazioni → Guida.
  */
-internal data class TourStep(val page: String, val target: String?, val title: String, val text: String)
+internal data class TourStep(val page: Page, val target: String?, val title: String, val text: String)
 
 internal const val ONBOARDING_KEY = "onboarding_done"
 
 internal val ANDROID_TOUR: List<TourStep> = listOf(
-    TourStep("Panoramica", null, "Benvenuto in Finanze Personali",
-        "In pochi passi ti mostro dove trovare tutto. Puoi saltare la guida quando vuoi e rivederla da Altro."),
-    TourStep("Conti", "nav:Conti", "Parti dai conti",
-        "Crea i tuoi conti (banca, contanti, Revolut…) con il saldo di oggi: tutti i calcoli partono da qui."),
-    TourStep("Conti", "fab", "Il pulsante +",
-        "In ogni sezione il + aggiunge qualcosa: qui un conto, in Movimenti un'entrata, un'uscita o un giroconto."),
-    TourStep("Movimenti", "nav:Movimenti", "Movimenti",
-        "Tutto ciò che entra ed esce, con ricerca e filtri. Puoi allegare la foto dello scontrino, dividere una spesa su più categorie e, se elimini per errore, toccare Annulla."),
-    TourStep("Panoramica", "allowance", "Puoi spendere",
-        "Quanto puoi spendere fino alla prossima entrata prevista (di solito lo stipendio), tolte le uscite già previste. Aggiungi lo stipendio tra le Ricorrenze: se arriva prima, tocca Già ricevuto."),
-    TourStep("Altro", "nav:Altro", "Tutto il resto",
-        "Ricorrenze (stipendio, affitto, abbonamenti), Budget per categoria, Report con i grafici, Scadenze, Obiettivi e Categorie."),
-    TourStep("Altro", "settings:security", "Sicurezza e avvisi",
-        "Attiva lo sblocco con impronta e le notifiche serali su scadenze, saldo e budget. Sulla schermata Home puoi aggiungere il widget Puoi spendere."),
-    TourStep("Altro", "settings:updates", "Aggiornamenti e novità",
-        "Da qui installi le nuove versioni; con Changelog vedi cosa porta ognuna. Questa guida la ritrovi qui in Altro: Rivedi la guida."),
+    TourStep(Page.HOME, null, "Benvenuto in Finanze Personali", "In pochi passi ti mostro dove trovare tutto. Puoi saltare la guida e rivederla da Impostazioni."),
+    TourStep(Page.HOME, "plus", "Registra in quattro domande", "Tocca + e rispondi: quanto, con cosa hai pagato, per cosa, tutto giusto? Puoi anche scrivere una riga, come “12 pizza contanti”."),
+    TourStep(Page.HOME, "allowance", "Puoi spendere", "Quanto resta fino alla prossima entrata, tolte le uscite già previste, e quanto fa al giorno. Aggiungi lo stipendio in Piano, tra le voci In arrivo."),
+    TourStep(Page.HOME, "accounts", "I tuoi conti", "Tocca un conto per correggere il saldo: se i soldi non tornano, l’app cerca quale movimento può essere sbagliato."),
+    TourStep(Page.MOVEMENTS, "nav:MOVEMENTS", "Movimenti", "Tutto ciò che entra ed esce. Trascina un movimento verso destra per ripeterlo, verso sinistra per eliminarlo: resta 30 giorni nel cestino."),
+    TourStep(Page.PLAN, "nav:PLAN", "Piano", "Stipendio, rate e abbonamenti in arrivo, i budget, gli obiettivi e i soldi da dare o da ricevere dalle persone."),
+    TourStep(Page.ANALYSIS, "nav:ANALYSIS", "Analisi", "Dove vanno i soldi, mese per mese. Tocca una categoria per vedere le sue sottocategorie."),
+    TourStep(Page.HOME, "settings", "Impostazioni", "Colori, nero OLED, avvisi, impronta, backup e aggiornamenti. Sulla schermata del telefono puoi aggiungere i widget."),
 )
 
 /** Logica pura (testata): la guida è già stata vista? (campo user_metadata dell'utente Supabase) */
@@ -95,9 +87,9 @@ internal fun TourOverlay(step: TourStep, index: Int, count: Int, targets: TourTa
         Card(Modifier.align(alignment).padding(horizontal = 20.dp, vertical = 96.dp).fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("GUIDA · ${index + 1} DI $count", color = Mint, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                Text("Guida, ${index + 1} di $count", color = Mint, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Text(step.title, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text(step.text, color = Color(0xFFD4DEEB), fontSize = 14.sp)
+                Text(step.text, color = OnInk, fontSize = 14.sp)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     if (index < count - 1) TextButton(onClick = onSkip) { Text("Salta", color = Muted) }
                     Spacer(Modifier.weight(1f))

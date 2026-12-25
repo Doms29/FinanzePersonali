@@ -48,13 +48,13 @@ import kotlin.math.roundToInt
 // entrate/uscite, due tonalità di blu per il confronto tra mesi.
 private val SeriesBlue = Color(0xFF338CED)
 private val SeriesOrange = Color(0xFFE76624)
-private val PreviousShade = Color(0xFF1B64BE)
-private val CurrentShade = Color(0xFF84B9F3)
-private val ChartSurface = Color(0xFF151F30)
-private val GridLine = Color(0xFF253247)
-private val BaseLine = Color(0xFF3A4A63)
-private val InkStrong = Color(0xFFE7ECF5)
-private val InkMuted = Color(0xFFA0AEC2)
+private val PreviousShade get() = if (paletteState.value.dark) Color(0xFF1B64BE) else Color(0xFF84B9F3)
+private val CurrentShade get() = if (paletteState.value.dark) Color(0xFF84B9F3) else Color(0xFF1B64BE)
+private val ChartSurface get() = Panel
+private val GridLine get() = Hairline
+private val BaseLine get() = Muted.copy(alpha = .5f)
+private val InkStrong get() = OnInk
+private val InkMuted get() = Muted
 
 internal fun niceTicks(minValue: Double, maxValue: Double, count: Int = 4): List<Double> {
     var lo = minValue; var hi = maxValue

@@ -1,6 +1,8 @@
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
 import { Palette, X } from 'lucide-react'
-import { accentTextColor } from '../lib/format'
+import { contrast } from '../lib/look'
+
+const accentTextColor = (hex: string) => (contrast('#0b1220', hex) >= contrast('#ffffff', hex) ? '#0b1220' : '#ffffff')
 import { useState } from 'react'
 
 export const hexToHsv = (hex: string): [number, number, number] => {

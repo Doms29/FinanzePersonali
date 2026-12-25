@@ -15,7 +15,7 @@ const UNDO_DELETE_MS = 6000
 /** Movimenti: modulo, scontrini, eliminazione con "Annulla", backup ed esportazione CSV. */
 export function useTransactionActions({ session, messages, data }: ActionContext, setTab: (tab: Tab) => void) {
   const { setBusy, setError, setNotice } = messages
-  const { accounts, transactions, recurring, goals, categories, budgets, loadAll, accountCurrency } = data
+  const { accounts, transactions, recurring, goals, categories, budgets, debts, loadAll, accountCurrency } = data
   const [deletedTx, setDeletedTx] = useState<Tx | null>(null)
   // Scontrino nel modulo movimento: file nuovo scelto, scontrino già salvato, richiesta di rimozione.
   const [receiptFile, setReceiptFile] = useState<File | null>(null)
@@ -29,10 +29,10 @@ export function useTransactionActions({ session, messages, data }: ActionContext
   const [showTxForm, setShowTxForm] = useState(false)
 
   function newTransaction() {
-    const account = accounts[0]
     setEditingTx(null)
     setShowTxForm(true)
-    setTxForm({ ...emptyTx(), account_id: account?.id ?? '', currency: account?.currency === 'USD' ? 'USD' : 'EUR' })
+    // Il conto non è già scelto: è così che le spese finivano su quello sbagliato.
+    setTxForm(emptyTx())
     resetReceiptForm(null)
     setError('')
     setNotice('')
@@ -51,6 +51,7 @@ export function useTransactionActions({ session, messages, data }: ActionContext
       account_id: t.account_id ?? '',
       to_account_id: t.to_account_id ?? '',
       notes: t.notes ?? '',
+      person_debt_id: t.person_debt_id ?? '',
       splits: validSplits(t.splits, Number(t.amount), t.type)
         ? t.splits.map(p => ({ category: p.category_id ?? `legacy:${p.category}`, amount: String(p.amount) }))
         : [],
@@ -137,6 +138,7 @@ export function useTransactionActions({ session, messages, data }: ActionContext
         account_id: txForm.account_id || null,
         to_account_id: txForm.type === 'transfer' ? txForm.to_account_id || null : null,
         notes: txForm.notes.trim() || null,
+        ...(txForm.person_debt_id || transactions.find(t => t.id === editingTx)?.person_debt_id ? { person_debt_id: txForm.person_debt_id || null } : {}),
         // Inviato solo se cambia: i movimenti senza scontrino non dipendono dalla colonna.
         ...(receiptPath !== editingReceiptPath ? { receipt_path: receiptPath } : {}),
       }
@@ -188,13 +190,11 @@ export function useTransactionActions({ session, messages, data }: ActionContext
     } else setNotice('Movimento eliminato.')
     await loadAll()
   }
-  /** Chiude l'avviso "Annulla": da qui l'eliminazione è definitiva e si cancella anche la foto dello scontrino. */
+  /** Chiude l'avviso "Annulla". Il movimento resta 30 giorni nel cestino, con la sua foto. */
   function finalizeDeletedTx() {
     window.clearTimeout(undoTimer.current)
-    const row = pendingDeleted.current
     pendingDeleted.current = null
     setDeletedTx(null)
-    if (row?.receipt_path) removeReceiptFile(row.receipt_path)
   }
   async function undoDeleteTransaction() {
     const row = pendingDeleted.current
@@ -221,6 +221,7 @@ export function useTransactionActions({ session, messages, data }: ActionContext
       savings_goals: goals,
       categories,
       budgets,
+      person_debts: debts,
     }
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json;charset=utf-8' })
     const url = URL.createObjectURL(blob)

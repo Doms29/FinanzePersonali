@@ -19,6 +19,9 @@ data class BudgetLine(
 
 const val BUDGET_WARNING_RATIO = 0.8
 
+/** Percentuale intera, per difetto; il piccolo margine evita che 0,57 diventi 56%. */
+fun percent(ratio: Double): Int = kotlin.math.floor(ratio * 100 + 1e-6).toInt()
+
 private fun convert(amount: Double, from: String, to: String, eurToUsd: Double?): Double? {
     if (from == to) return amount
     val rate = eurToUsd?.takeIf { it > 0 } ?: return null
@@ -29,7 +32,8 @@ private fun sameName(a: String, b: String) = a.trim().lowercase(Locale.ITALIAN) 
 
 /**
  * Avanzamento dei budget nel mese indicato (AAAA-MM).
- * [categories] associa l'id della categoria al suo nome.
+ * [categories] associa l'id della categoria al suo nome, [parents] l'id di una sottocategoria a quello della principale:
+ * il budget di una categoria principale conta anche le sue sottocategorie.
  */
 fun calculateBudgetProgress(
     budgets: List<BudgetInput>,
@@ -37,14 +41,16 @@ fun calculateBudgetProgress(
     transactions: List<BudgetTx>,
     month: String,
     eurToUsd: Double?,
+    parents: Map<String, String> = emptyMap(),
 ): List<BudgetLine> {
     val monthExpenses = transactions.filter { it.type == "expense" && it.occurredOn.startsWith(month) }
     return budgets.map { budget ->
         val categoryName = categories[budget.categoryId]
+        val family = if (categoryName == null) emptyMap() else categories.filterKeys { it == budget.categoryId || parents[it] == budget.categoryId }
         var spent: Double? = 0.0
         for (t in monthExpenses) {
-            val matches = if (!t.categoryId.isNullOrBlank()) t.categoryId == budget.categoryId
-            else categoryName != null && !t.category.isNullOrBlank() && sameName(t.category, categoryName)
+            val matches = if (!t.categoryId.isNullOrBlank()) t.categoryId == budget.categoryId || t.categoryId in family
+            else !t.category.isNullOrBlank() && family.values.any { sameName(t.category, it) }
             if (!matches) continue
             val converted = convert(t.amount, t.currency, budget.currency, eurToUsd)
             if (converted == null) { spent = null; break }

@@ -6,6 +6,7 @@ on:
     paths:
       - 'androidApp/**'
       - 'shared-tests/**'
+      - 'shared/**'
       - '*.gradle.kts'
       - 'gradle.properties'
       - '.github/workflows/android-build.yml'

@@ -157,7 +157,7 @@ internal suspend fun downloadUpdateApk(context: Context, update: AppUpdate): Uri
     }
 
     LaunchedEffect(Unit) { checkForUpdate() }
-    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(24.dp)) {
         Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.SystemUpdate, null, tint = Mint)
@@ -222,7 +222,7 @@ internal suspend fun downloadUpdateApk(context: Context, update: AppUpdate): Uri
                                 Spacer(Modifier.width(8.dp))
                                 when {
                                     note.versionCode == BuildConfig.VERSION_CODE -> Text("INSTALLATA", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                    note.versionCode > BuildConfig.VERSION_CODE -> Text("NUOVA", color = Color(0xFFF5B453), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                    note.versionCode > BuildConfig.VERSION_CODE -> Text("NUOVA", color = Warning, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                             Text(note.date, color = Muted, fontSize = 12.sp)

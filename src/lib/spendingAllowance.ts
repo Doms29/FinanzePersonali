@@ -1,5 +1,6 @@
 import { recurringDatesInMonth } from './recurringDates.ts'
 import type { CalendarRecurringRule } from './recurringDates.ts'
+import { setAside } from './moneyTools.ts'
 
 type AllowanceTransaction = {
   id: string
@@ -15,6 +16,8 @@ export type SpendingAllowance = {
   nextIncomeDate: string
   nextIncomeDescription: string
   reservedExpenses: number
+  /** Già messo da parte per le spese annuali "a fette". */
+  setAside: number
 }
 
 function monthAfter(month: string, offset: number): string {
@@ -60,11 +63,13 @@ export function calculateSpendingAllowance(
     .filter(item => item.type === 'expense' && item.date <= nextIncome.date)
     .reduce((sum, item) => sum + Math.round(item.amount * 100), 0)
   const reservedExpenses = reservedExpenseCents / 100
+  const setAsideCents = rules.reduce((sum, rule) => sum + Math.round(setAside(rule, asOfDate, nextIncome.date) * 100), 0)
 
   return {
-    amount: (Math.round(Number(currentBalance) * 100) - reservedExpenseCents) / 100,
+    amount: (Math.round(Number(currentBalance) * 100) - reservedExpenseCents - setAsideCents) / 100,
     nextIncomeDate: nextIncome.date,
     nextIncomeDescription: nextIncome.description,
     reservedExpenses,
+    setAside: setAsideCents / 100,
   }
 }

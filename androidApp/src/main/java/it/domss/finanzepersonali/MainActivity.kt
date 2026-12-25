@@ -3,489 +3,317 @@ package it.domss.finanzepersonali
 import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Bundle
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.LocalContext
-import com.google.gson.JsonObject
+import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.blur.HazeBlurStyle
+import dev.chrisbanes.haze.blur.hazeBlur
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+import java.time.Instant
 import java.time.LocalDate
-import java.util.Locale
+import java.time.LocalDateTime
+import java.time.ZoneId
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import android.graphics.BitmapFactory
-import androidx.compose.foundation.Image
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import com.google.gson.JsonNull
 
-/** Per quanto resta visibile l'avviso "Movimento eliminato · Annulla" (come sul sito). */
-private const val UNDO_DELETE_MS = 6_000L
+/** Punto dell'app da aprire: arriva da widget, notifiche o tendina. */
+internal data class Launch(val where: String, val account: String? = null, val payment: String? = null)
 
 // FragmentActivity (sottoclasse di ComponentActivity) è richiesta da BiometricPrompt.
 class MainActivity : FragmentActivity() {
+    private val launch = mutableStateOf<Launch?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         // Mantiene attivo il controllo serale delle notifiche (se l'utente le ha abilitate).
         FinanceNotifications.ensureChannel(this)
         FinanceNotifications.schedule(this, replace = false)
-        val repo = SupabaseRepository(this)
         PaymentNotifications.reconnect(this)
-        paymentToOpen.value = if (savedInstanceState == null) intent.getStringExtra(PaymentNotifications.EXTRA_ID) else null
-        setContent { FinanceApp(repo, paymentToOpen) }
+        if (savedInstanceState == null) launch.value = read(intent)
+        val repo = SupabaseRepository(this)
+        setContent {
+            var look by remember { mutableStateOf(Look.load(this)) }
+            FinanceTheme(look) {
+                val dark = paletteState.value.dark
+                LaunchedEffect(dark) { val clear = android.graphics.Color.TRANSPARENT; val style = if (dark) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, clear); enableEdgeToEdge(style, style) }
+                val scope = rememberCoroutineScope()
+                val app = remember { AppModel(this, repo, scope) }
+                FinanceApp(app, look, { look = it; it.save(this) }, launch)
+            }
+        }
     }
 
-    /** Pagamento aperto da "Modifica" o toccando la notifica. */
-    private val paymentToOpen = mutableStateOf<String?>(null)
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); read(intent)?.let { launch.value = it } }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        intent.getStringExtra(PaymentNotifications.EXTRA_ID)?.let { paymentToOpen.value = it }
-    }
+    private fun read(intent: Intent): Launch? = intent.getStringExtra(PaymentNotifications.EXTRA_ID)?.let { Launch("confirm", payment = it) }
+        ?: intent.getStringExtra(EXTRA_OPEN)?.let { Launch(it, intent.getStringExtra(EXTRA_ACCOUNT)) }
 }
 
 @Composable
-internal fun FinanceApp(repo: SupabaseRepository, paymentToOpen: MutableState<String?>) {
+internal fun FinanceApp(app: AppModel, look: Look, onLook: (Look) -> Unit, launch: MutableState<Launch?>) {
     val context = LocalContext.current
-    val accentPrefs = remember { context.getSharedPreferences("finance_theme", 0) }
-    var accentHexSetting by remember { mutableStateOf(accentPrefs.getString("accent_hex", DEFAULT_ACCENT_HEX) ?: DEFAULT_ACCENT_HEX) }
-    LaunchedEffect(accentHexSetting) { accentColorState.value = parseAccentColor(accentHexSetting) }
-    val colors = darkColorScheme(primary = Mint, onPrimary = AccentForeground, background = Ink, surface = Panel, onSurface = Color(0xFFE7ECF5), onSurfaceVariant = Muted, outline = Hairline)
-    MaterialTheme(colorScheme = colors) {
-        val scope = rememberCoroutineScope()
-        val snackbarHost = remember { SnackbarHostState() }
-        var session by remember { mutableStateOf(repo.restoreSession()) }
-        var ready by remember { mutableStateOf(false) }
-        var data by remember { mutableStateOf(FinanceData()) }
-        var loading by remember { mutableStateOf(false) }
-        var error by remember { mutableStateOf("") }
-        var banner by remember { mutableStateOf("") }
-        var email by remember { mutableStateOf("") }
-        var password by remember { mutableStateOf("") }
-        var signup by remember { mutableStateOf(false) }
-        var page by remember { mutableStateOf("Panoramica") }
-        var form by remember { mutableStateOf<String?>(null) }
-        var editingRecord by remember { mutableStateOf<JsonObject?>(null) }
-        var pendingDelete by remember { mutableStateOf<DeleteTarget?>(null) }
-        var movementFilters by remember { mutableStateOf(TxFilters()) }
-        var pendingReceipt by remember { mutableStateOf(ReceiptChange()) }
-        var receiptViewer by remember { mutableStateOf<Pair<String, ImageBitmap>?>(null) }
-        val tourTargets = remember { TourTargets() }
-        var tourStep by remember { mutableStateOf<Int?>(null) }
-        val onboardingPrefs = remember { context.getSharedPreferences("finance_onboarding", 0) }
-        var aligningAccount by remember { mutableStateOf<JsonObject?>(null) }
-        var alignError by remember { mutableStateOf("") }
-        var settlingRule by remember { mutableStateOf<JsonObject?>(null) }
-        var settleError by remember { mutableStateOf("") }
-        val inbox = remember { PaymentInbox(context) }
-        var payments by remember { mutableStateOf(inbox.pending()) }
-        var editingPayment by remember { mutableStateOf<PaymentEvent?>(null) }
-        var savingGoal by remember { mutableStateOf<JsonObject?>(null) }
-        var savingAmount by remember { mutableStateOf("") }
-        var displayCurrency by remember { mutableStateOf(context.getSharedPreferences("finance_display", 0).getString("currency", "EUR") ?: "EUR") }
-        val fxPrefs = remember { context.getSharedPreferences("finance_fx", 0) }
-        var fxQuote by remember { mutableStateOf<FxQuote?>(run {
-            val savedAt = fxPrefs.getLong("saved_at", 0L)
-            val rate = fxPrefs.getString("eur_usd", null)?.toDoubleOrNull()
-            val date = fxPrefs.getString("date", null)
-            if (System.currentTimeMillis() - savedAt < 86_400_000L && rate != null && date != null) FxQuote(rate, date) else null
-        }) }
-        var fxLoading by remember { mutableStateOf(false) }
-        val biometricLock = remember { BiometricLock(context) }
-        var biometricEnabled by remember { mutableStateOf(biometricLock.enabled) }
-        var locked by remember { mutableStateOf(session != null && biometricLock.enabled) }
-        var lockMessage by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val lock = remember { BiometricLock(context) }
+    var lockOn by remember { mutableStateOf(lock.enabled) }
+    var locked by remember { mutableStateOf(app.session != null && lock.enabled) }
+    var lockMessage by remember { mutableStateOf("") }
 
-        // Richiede di nuovo lo sblocco se l'app resta in background oltre RELOCK_AFTER_MS.
-        val lifecycleOwner = LocalLifecycleOwner.current
-        DisposableEffect(lifecycleOwner) {
-            var stoppedAt = 0L
-            val observer = LifecycleEventObserver { _, event ->
-                when (event) {
-                    Lifecycle.Event.ON_STOP -> stoppedAt = System.currentTimeMillis()
-                    Lifecycle.Event.ON_START -> if (stoppedAt > 0 && biometricLock.enabled && session != null &&
-                        System.currentTimeMillis() - stoppedAt > BiometricLock.RELOCK_AFTER_MS) locked = true
-                    else -> Unit
-                }
-            }
-            lifecycleOwner.lifecycle.addObserver(observer)
-            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-        }
-
-        fun usePasswordInstead() {
-            scope.launch {
-                repo.logout(session)
-                session = null; data = FinanceData(); locked = false; lockMessage = ""
-                SpendingWidget.save(context, null)
+    // Richiede di nuovo lo sblocco se l'app resta in background oltre RELOCK_AFTER_MS.
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        var stoppedAt = 0L
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) stoppedAt = System.currentTimeMillis()
+            if (event == Lifecycle.Event.ON_START && stoppedAt > 0 && app.session != null) {
+                if (lock.enabled && System.currentTimeMillis() - stoppedAt > BiometricLock.RELOCK_AFTER_MS) locked = true
+                // Nel frattempo un widget o un altro dispositivo può aver aggiunto movimenti.
+                else if (!locked) app.refresh()
             }
         }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    fun usePassword() { app.signOut(); locked = false; lockMessage = "" }
+    fun unlock() {
+        val activity = context.findFragmentActivity() ?: run { lockMessage = "Impossibile mostrare la richiesta di sblocco."; return }
+        val availability = BiometricLock.availability(context)
+        if (availability != BiometricAvailability.AVAILABLE) { lockMessage = BiometricLock.availabilityMessage(availability); return }
+        lockMessage = ""
+        BiometricLock.authenticate(activity, "Sblocca Finanze Personali", "Usa l’impronta o il volto", "Usa email e password", onSuccess = { locked = false; lockMessage = "" }, onUsePassword = { usePassword() }, onError = { lockMessage = it ?: "" })
+    }
+    fun setLock(wanted: Boolean) {
+        app.error = ""; app.banner = ""
+        if (!wanted) { lock.enabled = false; lockOn = false; app.banner = "Sblocco con impronta disattivato."; return }
+        val availability = BiometricLock.availability(context)
+        if (availability != BiometricAvailability.AVAILABLE) { app.error = BiometricLock.availabilityMessage(availability); return }
+        BiometricLock.authenticate(context.findFragmentActivity() ?: return, "Attiva lo sblocco con impronta", "Conferma con l’impronta o il volto", "Annulla",
+            onSuccess = { lock.enabled = true; lockOn = true; app.banner = "Sblocco attivato: verrà chiesto a ogni apertura." }, onUsePassword = { }, onError = { if (it != null) app.error = it })
+    }
 
-        fun unlock() {
-            val activity = context.findFragmentActivity() ?: run { lockMessage = "Impossibile mostrare la richiesta di sblocco."; return }
-            val availability = BiometricLock.availability(context)
-            if (availability != BiometricAvailability.AVAILABLE) { lockMessage = BiometricLock.availabilityMessage(availability); return }
-            lockMessage = ""
-            BiometricLock.authenticate(activity, "Sblocca Finanze Personali", "Usa l’impronta o il volto", "Usa email e password",
-                onSuccess = { locked = false; lockMessage = "" },
-                onUsePassword = { usePasswordInstead() },
-                onError = { lockMessage = it ?: "" })
+    // Pagamenti rilevati o confermati dalla notifica mentre l'app è aperta.
+    DisposableEffect(app) {
+        var added = app.inbox.addedCount()
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            app.payments = app.inbox.pending()
+            val now = app.inbox.addedCount()
+            if (now > added && app.session != null) app.refresh()
+            added = now
         }
+        app.inbox.prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { app.inbox.prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    LaunchedEffect(app.session, locked) { if (app.session == null) app.ready = true else if (!locked) app.refresh() }
 
-        fun setBiometric(wanted: Boolean) {
-            error = ""; banner = ""
-            if (!wanted) {
-                biometricLock.enabled = false; biometricEnabled = false
-                banner = "Sblocco con impronta disattivato."
-                return
-            }
-            val availability = BiometricLock.availability(context)
-            if (availability != BiometricAvailability.AVAILABLE) { error = BiometricLock.availabilityMessage(availability); return }
-            val activity = context.findFragmentActivity() ?: return
-            BiometricLock.authenticate(activity, "Attiva lo sblocco con impronta", "Conferma con l’impronta o il volto", "Annulla",
-                onSuccess = {
-                    biometricLock.enabled = true; biometricEnabled = true
-                    banner = "Sblocco con impronta attivato: verrà richiesto a ogni apertura dell’app."
-                },
-                onUsePassword = { },
-                onError = { if (it != null) error = it })
+    Surface(Modifier.fillMaxSize(), color = Ink, contentColor = OnInk) {
+        when {
+            app.session == null -> SignIn(app)
+            locked -> LockScreen(lockMessage, { unlock() }, { usePassword() })
+            else -> Shell(app, look, onLook, launch, lockOn, { setLock(it) })
         }
+    }
+}
 
-        fun refresh() {
-            val current = session ?: return
-            loading = true; error = ""
-            scope.launch {
-                runCatching {
-                    var snapshot = repo.load(current)
-                    var batches = 0
-                    while (batches < 10 && repo.generateDueMovements(current, snapshot)) {
-                        snapshot = repo.load(current)
-                        batches++
-                    }
-                    snapshot
-                }.onSuccess { data = it }.onFailure { error = it.message ?: "Sincronizzazione non riuscita." }
-                loading = false; ready = true
-            }
-        }
-        // Pagamenti rilevati o confermati dalla notifica mentre l'app è aperta.
-        DisposableEffect(inbox) {
-            var added = inbox.addedCount()
-            val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-                payments = inbox.pending()
-                val now = inbox.addedCount()
-                if (now > added && !loading && session != null) refresh()
-                added = now
-            }
-            inbox.prefs.registerOnSharedPreferenceChangeListener(listener)
-            onDispose { inbox.prefs.unregisterOnSharedPreferenceChangeListener(listener) }
-        }
-        LaunchedEffect(session, locked) { if (session != null) { if (!locked) refresh() } else ready = true }
-        LaunchedEffect(session) {
-            if (session != null) {
-                fxLoading = true
-                runCatching { fetchFxQuote() }.onSuccess { quote ->
-                    fxQuote = quote
-                    fxPrefs.edit().putString("eur_usd", quote.eurToUsd.toString()).putString("date", quote.date).putLong("saved_at", System.currentTimeMillis()).apply()
-                }
-                fxLoading = false
-            }
-        }
-
-        Surface(Modifier.fillMaxSize(), color = Ink) {
-            if (session == null) {
-                LoginScreen(email, { email = it }, password, { password = it }, signup, { signup = it }, error, banner, loading, onForgot = {
-                    error = ""; banner = ""
-                    if (email.isBlank()) { error = "Inserisci prima il tuo indirizzo email." }
-                    else scope.launch { loading = true; runCatching { repo.requestPasswordReset(email) }.onSuccess { banner = "Se l’indirizzo è registrato, riceverai un’email per reimpostare la password." }.onFailure { error = it.message ?: "Impossibile inviare l’email." }; loading = false }
-                }) {
-                    error = ""; banner = ""; loading = true
-                    scope.launch {
-                        runCatching { if (signup) repo.signUp(email, password).also { banner = it } else repo.login(email, password) }
-                            .onSuccess {
-                                if (it is CloudSession) {
-                                    session = it; password = ""; locked = false
-                                    if (!biometricLock.enabled && BiometricLock.availability(context) == BiometricAvailability.AVAILABLE)
-                                        banner = "Suggerimento: puoi attivare lo sblocco con impronta o volto da Altro."
-                                }
-                            }
-                            .onFailure { error = it.message ?: "Accesso non riuscito." }
-                        loading = false
-                    }
-                }
-            } else if (locked) {
-                LockScreen(lockMessage, onUnlock = { unlock() }, onUsePassword = { usePasswordInstead() })
-            } else {
-                val computed = remember(data, displayCurrency, fxQuote) { calculateAllowance(data, displayCurrency, fxQuote) }
-                val budgetLines = remember(data, fxQuote) { budgetLinesFor(data, LocalDate.now().toString().take(7), fxQuote) }
-                val hasUnavailableFx = fxQuote == null && (computed.balance == null || (computed.payday != null && computed.reserved == null))
-                // Il widget "Puoi spendere" mostra l'ultimo valore calcolato qui (dopo il caricamento dei dati).
-                LaunchedEffect(computed, hasUnavailableFx, displayCurrency) {
-                    if (data.accounts.isNotEmpty()) SpendingWidget.save(context, widgetContent(computed, displayCurrency, hasUnavailableFx))
-                }
-                // Scarica la foto (bucket privato, con la sessione) e la mostra in una finestra.
-                fun showReceipt(path: String, title: String) {
-                    val active = session ?: return
-                    scope.launch {
-                        loading = true
-                        runCatching {
-                            val bytes = repo.downloadReceipt(active, path)
-                            withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) } ?: throw IllegalStateException("Foto non leggibile.")
-                        }
-                            .onSuccess { receiptViewer = title to it.asImageBitmap() }
-                            .onFailure { error = "Scontrino non disponibile: ${it.message ?: "errore sconosciuto"}" }
-                        loading = false
-                    }
-                }
-                fun editPayment(event: PaymentEvent) {
-                    val account = revolutAccount(data, inbox.accountId)
-                    editingPayment = event
-                    editingRecord = paymentPayload(event, data, account?.s("id").orEmpty(), suggestCategory(event, data, inbox.learned))
-                    form = "Movimenti"
-                }
-                // Eliminazione immediata del movimento; per 6 secondi "Annulla" reinserisce la stessa riga (stesso id), come sul sito.
-                fun deleteMovement(tx: JsonObject) {
-                    val active = session ?: return
-                    scope.launch {
-                        loading = true
-                        val deleted = runCatching { repo.delete(active, "transactions", tx.s("id")); repo.load(active) }
-                            .onSuccess { data = it; banner = "" }
-                            .onFailure { error = it.message ?: "Eliminazione non riuscita." }
-                            .isSuccess
-                        loading = false
-                        if (!deleted) return@launch
-                        snackbarHost.currentSnackbarData?.dismiss()
-                        val result = withTimeoutOrNull(UNDO_DELETE_MS) {
-                            snackbarHost.showSnackbar("Movimento eliminato · ${tx.s("description")}", actionLabel = "Annulla", withDismissAction = true, duration = SnackbarDuration.Indefinite)
-                        }
-                        if (result == SnackbarResult.ActionPerformed) {
-                            loading = true
-                            runCatching { repo.insert(active, "transactions", tx); repo.load(active) }
-                                .onSuccess { data = it; banner = "Movimento ripristinato." }
-                                .onFailure { error = "Ripristino non riuscito: ${it.message ?: "errore sconosciuto"}" }
-                            loading = false
-                        } else {
-                            // Eliminazione definitiva: si cancella anche la foto dello scontrino.
-                            tx.s("receipt_path").takeIf { it.isNotEmpty() }?.let { path -> runCatching { repo.deleteReceipt(active, path) } }
-                        }
-                    }
-                }
-                // Guida al primo accesso: parte se l'account non l'ha ancora vista (controllo locale, poi Supabase).
-                LaunchedEffect(session?.userId) {
-                    val active = session ?: return@LaunchedEffect
-                    if (onboardingPrefs.getBoolean("done_${active.userId}", false)) return@LaunchedEffect
-                    val done = runCatching { repo.onboardingDone(active) }.getOrNull() ?: return@LaunchedEffect
-                    if (done) onboardingPrefs.edit().putBoolean("done_${active.userId}", true).apply() else tourStep = 0
-                }
-                LaunchedEffect(tourStep) { tourStep?.let { page = ANDROID_TOUR[it].page } }
-                fun finishTour() {
-                    tourStep = null
-                    val active = session ?: return
-                    onboardingPrefs.edit().putBoolean("done_${active.userId}", true).apply()
-                    scope.launch { runCatching { repo.markOnboardingDone(active) } }
-                }
-                CompositionLocalProvider(LocalTourTargets provides tourTargets) { Box(Modifier.fillMaxSize()) {
-                Scaffold(
-                    containerColor = Ink,
-                    snackbarHost = { SnackbarHost(snackbarHost) { Snackbar(it, containerColor = Panel, contentColor = Color.White, actionColor = Mint, dismissActionContentColor = Muted) } },
-                    bottomBar = { NavigationBar(containerColor = Panel) {
-                        listOf("Panoramica" to Icons.Default.Dashboard, "Movimenti" to Icons.Default.ReceiptLong, "Conti" to Icons.Default.AccountBalanceWallet, "Altro" to Icons.Default.MoreHoriz).forEach { (label, icon) ->
-                            NavigationBarItem(selected = page == label || (page != "Panoramica" && page != "Movimenti" && page != "Conti" && label == "Altro"), onClick = { page = label; error = "" }, modifier = Modifier.tourTarget("nav:$label"), icon = { Icon(icon, null) }, label = { Text(label, fontSize = 11.sp) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Mint, selectedTextColor = Mint, indicatorColor = Mint.copy(alpha = .14f), unselectedIconColor = Muted, unselectedTextColor = Muted))
-                        }
-                    } },
-                    floatingActionButton = { if (page in listOf("Movimenti", "Conti", "Ricorrenze", "Obiettivi", "Categorie", "Budget")) FloatingActionButton(onClick = { editingRecord = null; form = page }, modifier = Modifier.tourTarget("fab"), containerColor = Mint, contentColor = AccentForeground) { Icon(Icons.Default.Add, "Aggiungi") } }
-                ) { pad ->
-                    Column(Modifier.fillMaxSize().padding(pad)) {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 13.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (page in listOf("Da confermare", "Ricorrenze", "Obiettivi", "Report", "Scadenze", "Categorie", "Budget")) IconButton(onClick = { page = "Altro" }) { Icon(Icons.Default.ArrowBack, "Indietro", tint = Muted) }
-                                Column { Text("FINANZE PERSONALI", color = Mint, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp); Text(page, fontSize = 24.sp, fontWeight = FontWeight.Bold) }
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                listOf("EUR", "USD").forEach { currency -> FilterChip(selected = displayCurrency == currency, onClick = { displayCurrency = currency; context.getSharedPreferences("finance_display", 0).edit().putString("currency", currency).apply() }, label = { Text(currency) }, modifier = Modifier.padding(end = 4.dp)) }
-                                if (loading || fxLoading) CircularProgressIndicator(Modifier.size(18.dp), color = Mint, strokeWidth = 2.dp)
-                                IconButton(onClick = { refresh(); scope.launch { runCatching { fetchFxQuote() }.onSuccess { quote -> fxQuote = quote; fxPrefs.edit().putString("eur_usd", quote.eurToUsd.toString()).putString("date", quote.date).putLong("saved_at", System.currentTimeMillis()).apply() } } }) { Icon(Icons.Default.Sync, "Sincronizza e aggiorna cambio", tint = Muted) }
-                                IconButton(onClick = { scope.launch { repo.logout(session); session = null; data = FinanceData(); SpendingWidget.save(context, null) } }) { Icon(Icons.Default.Logout, "Esci", tint = Muted) }
-                            }
-                        }
-                        if (fxQuote != null) Text("Cambio di riferimento · 1 EUR = ${String.format(Locale.ITALY, "%.4f", fxQuote!!.eurToUsd)} USD · ${fxQuote!!.date}", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(start = 20.dp, bottom = 4.dp))
-                        else if (hasUnavailableFx) NoticeCard("Cambio online non disponibile. I riepiloghi in valuta mista sono sospesi; gli importi dei singoli conti restano nella loro valuta.", true) { }
-                        if (error.isNotBlank()) NoticeCard(error, true) { error = "" }
-                        if (banner.isNotBlank()) NoticeCard(banner, false) { banner = "" }
-                        when (page) {
-                            "Panoramica" -> Dashboard(data, computed, displayCurrency, hasUnavailableFx, Modifier.weight(1f), onOpen = { page = it }, onRefresh = { refresh() }, budgets = budgetLines, pendingPayments = payments.size)
-                            "Da confermare" -> PaymentList(payments, data, inbox, loading, Modifier.weight(1f), onEdit = { editPayment(it) },
-                                onIgnore = { inbox.mark(it.id, PaymentStatus.IGNORED); PaymentNotifications.dismiss(context, it.id) },
-                                onAdd = { chosen ->
-                                    val active = session
-                                    if (active != null) scope.launch {
-                                        loading = true; error = ""; banner = ""
-                                        var done = 0; var message = ""
-                                        runCatching {
-                                            for ((event, planned) in chosen) {
-                                                message = confirmPayment(repo, active, inbox, event, data, planned?.rule?.s("id"), planned?.rule?.s("next_due"))
-                                                PaymentNotifications.dismiss(context, event.id); done++
-                                            }
-                                        }.onFailure { error = it.message ?: "Salvataggio non riuscito." }
-                                        if (done > 0) {
-                                            banner = if (chosen.size == 1) message else "$done pagamenti aggiunti."
-                                            runCatching { repo.load(active) }.onSuccess { data = it }.onFailure { error = "Salvato, ma i dati non sono aggiornati: tocca Sincronizza." }
-                                        }
-                                        loading = false
-                                    }
-                                })
-                            "Movimenti" -> MovementList(data, movementFilters, { movementFilters = it }, Modifier.weight(1f), onEdit = { editingRecord = it; form = "Movimenti" }, onDelete = { deleteMovement(it) }, onReceipt = { showReceipt(it.s("receipt_path"), it.s("description")) })
-                            "Conti" -> AccountList(data, Modifier.weight(1f), onAlign = { alignError = ""; aligningAccount = it }, onEdit = { editingRecord = it; form = "Conti" }, onDelete = { pendingDelete = DeleteTarget("accounts", it) })
-                            else -> OtherPages(page, data, displayCurrency, fxQuote, hasUnavailableFx, Modifier.weight(1f), onPage = { page = it }, onAddSaving = { savingGoal = it; savingAmount = "" }, onEdit = { table, item -> editingRecord = item; form = when (table) { "recurring_rules" -> "Ricorrenze"; "savings_goals" -> "Obiettivi"; "budgets" -> "Budget"; else -> "Categorie" } }, onDelete = { table, item -> pendingDelete = DeleteTarget(table, item) }, onAccentChange = { hex -> accentHexSetting = hex; accentPrefs.edit().putString("accent_hex", hex).apply(); SpendingWidget.render(context) }, biometricEnabled = biometricEnabled, onBiometricChange = { setBiometric(it) }, budgetLines = budgetLines, onRestartTour = { tourStep = 0 }, onSettle = { settleError = ""; settlingRule = it })
-                        }
-                    }
-                }
-                    // Guida interattiva: sopra a tutta la schermata, illumina gli elementi segnati con tourTarget().
-                    tourStep?.let { index ->
-                        TourOverlay(ANDROID_TOUR[index], index, ANDROID_TOUR.size, tourTargets,
-                            onBack = { tourStep = (index - 1).coerceAtLeast(0) },
-                            onNext = { if (index == ANDROID_TOUR.lastIndex) finishTour() else tourStep = index + 1 },
-                            onSkip = { finishTour() })
-                    }
-                } }
-                LaunchedEffect(paymentToOpen.value, ready) {
-                    val id = paymentToOpen.value ?: return@LaunchedEffect
-                    if (!ready) return@LaunchedEffect
-                    paymentToOpen.value = null
-                    page = "Da confermare"
-                    // Una ricorrenza prevista o un possibile doppione si scelgono dall'elenco.
-                    val event = inbox.find(id)?.takeIf { it.status == PaymentStatus.PENDING } ?: return@LaunchedEffect
-                    val account = revolutAccount(data, inbox.accountId) ?: return@LaunchedEffect
-                    if (proposePayment(event, data, account.s("id"), inbox.learned) is PaymentProposal.New) editPayment(event)
-                }
-                if (form != null) EntryDialog(form!!, data, editingRecord, onDismiss = { form = null; editingRecord = null; editingPayment = null }, onReceiptChange = { pendingReceipt = it }, onViewReceipt = { showReceipt(it, editingRecord?.s("description").orEmpty()) }, onSave = { table, id, values ->
-                    val active = session ?: return@EntryDialog
-                    val receipt = if (table == "transactions") pendingReceipt else ReceiptChange()
-                    val oldReceipt = editingRecord?.s("receipt_path").orEmpty().takeIf { table == "transactions" && it.isNotEmpty() }
-                    pendingReceipt = ReceiptChange()
-                    val payment = editingPayment
-                    if (payment != null) {
-                        values.addProperty("external_id", PAYMENT_ID_PREFIX + payment.id)
-                        values.addProperty("source_label", paymentSourceLabel(payment, data))
-                    }
-                    scope.launch {
-                        loading = true
-                        var uploaded: String? = null
-                        runCatching {
-                            // Prima si carica la foto nuova, poi si salva il movimento che la indica.
-                            receipt.newPhoto?.let { photo -> newReceiptPath(active.userId).also { path -> repo.uploadReceipt(active, path, photo); uploaded = path; values.addProperty("receipt_path", path) } }
-                            if (receipt.remove) values.add("receipt_path", JsonNull.INSTANCE)
-                            if (payment != null) {
-                                repo.insertPayment(active, values)
-                                inbox.learn(payment, values.s("category")); inbox.mark(payment.id, PaymentStatus.ADDED); PaymentNotifications.dismiss(context, payment.id)
-                            } else if (id == null) repo.insert(active, table, values)
-                            else {
-                                repo.update(active, table, id, values)
-                                // Ricorrenze: i movimenti già registrati non si toccano, la modifica vale dalle prossime volte.
-                            }
-                            // Il file sostituito o rimosso non serve più.
-                            if (oldReceipt != null && receipt.changed) runCatching { repo.deleteReceipt(active, oldReceipt) }
-                            repo.load(active)
-                        }
-                            .onSuccess { data = it; banner = if (id == null) "Salvato e sincronizzato." else "Modifiche salvate."; form = null; editingRecord = null; editingPayment = null }
-                            .onFailure { failure ->
-                                uploaded?.let { path -> runCatching { repo.deleteReceipt(active, path) } }
-                                error = failure.message ?: "Salvataggio non riuscito."
-                            }
-                        loading = false
-                    }
-                })
-                receiptViewer?.let { (title, image) ->
-                    AlertDialog(onDismissRequest = { receiptViewer = null }, containerColor = Panel,
-                        title = { Text(title.ifBlank { "Scontrino" }, fontWeight = FontWeight.Bold) },
-                        text = { Image(image, "Foto dello scontrino", Modifier.fillMaxWidth().heightIn(max = 520.dp), contentScale = ContentScale.Fit) },
-                        confirmButton = { TextButton(onClick = { receiptViewer = null }) { Text("Chiudi", color = Mint) } })
-                }
-                if (pendingDelete != null) DeleteDialog(pendingDelete!!, data, onDismiss = { pendingDelete = null }, onConfirm = { target ->
-                    val id = target.item.s("id")
-                    val blocksAccount = target.table == "accounts" && (data.accounts.size <= 1 || data.transactions.any { it.s("account_id") == id || it.s("to_account_id") == id } || data.recurring.any { it.s("account_id") == id || it.s("to_account_id") == id })
-                    if (blocksAccount) { error = if (data.accounts.size <= 1) "Deve rimanere almeno un conto." else "Questo conto è collegato a movimenti o ricorrenze. Modifica prima i collegamenti."; pendingDelete = null }
-                    else {
-                        val active = session ?: return@DeleteDialog
-                        scope.launch {
-                            loading = true
-                            runCatching { repo.delete(active, target.table, id); repo.load(active) }
-                                .onSuccess { data = it; banner = "Elemento eliminato."; pendingDelete = null }
-                                .onFailure { error = it.message ?: "Eliminazione non riuscita." }
-                            loading = false
-                        }
-                    }
-                })
-                aligningAccount?.let { account ->
-                    AlignBalanceDialog(data, account, loading, alignError, onDismiss = { aligningAccount = null }, onSave = { actual ->
-                        val active = session ?: return@AlignBalanceDialog
-                        scope.launch {
-                            loading = true; alignError = ""
-                            runCatching {
-                                // Rilegge prima i dati: conta anche ciò che è stato inserito da un altro dispositivo.
-                                val fresh = repo.load(active)
-                                val payload = adjustmentPayload(fresh, account.s("id"), actual)
-                                if (payload == null) fresh else { repo.insert(active, "transactions", payload); repo.load(active) }
-                            }
-                                .onSuccess { data = it; aligningAccount = null; banner = "Saldo di “${account.s("name")}” allineato a ${money(actual, account.s("currency", "EUR"))}." }
-                                .onFailure { alignError = it.message ?: "Salvataggio non riuscito." }
-                            loading = false
-                        }
-                    })
-                }
-                settlingRule?.let { rule ->
-                    SettleRecurringDialog(data, rule, loading, settleError, onDismiss = { settlingRule = null }, onSave = { choice ->
-                        val active = session ?: return@SettleRecurringDialog
-                        scope.launch {
-                            loading = true; settleError = ""
-                            runCatching { repo.settleRecurring(active, rule, choice) }
-                                .onSuccess { next ->
-                                    settlingRule = null; banner = settleMessage(rule, choice, next)
-                                    // Il salvataggio è riuscito: se fallisce solo la rilettura, non va ripetuto.
-                                    runCatching { repo.load(active) }.onSuccess { data = it }.onFailure { error = "Salvato, ma i dati non sono aggiornati: tocca Sincronizza." }
-                                }
-                                .onFailure { settleError = it.message ?: "Salvataggio non riuscito." }
-                            loading = false
-                        }
-                    })
-                }
-                if (savingGoal != null) AlertDialog(
-                    onDismissRequest = { savingGoal = null }, containerColor = Panel,
-                    title = { Text("Aggiungi ai risparmi") },
-                    text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { Text("Segna quanto hai messo da parte. Non sposta soldi dai conti e non cambia il saldo.", color = Muted, fontSize = 13.sp); OutlinedTextField(savingAmount, { savingAmount = it }, Modifier.fillMaxWidth(), label = { Text("Quota da accantonare") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true) } },
-                    confirmButton = { TextButton(onClick = {
-                        val goal = savingGoal ?: return@TextButton
-                        val amount = savingAmount.replace(',', '.').toDoubleOrNull()
-                        if (amount == null || amount <= 0) { error = "Inserisci una quota maggiore di zero."; return@TextButton }
-                        scope.launch {
-                            loading = true
-                            runCatching { repo.update(session!!, "savings_goals", goal.s("id"), json("current_amount" to (goal.d("current_amount") + amount))); repo.load(session!!) }
-                                .onSuccess { data = it; banner = "Quota aggiunta all’obiettivo."; savingGoal = null }
-                                .onFailure { error = it.message ?: "Aggiornamento non riuscito." }
-                            loading = false
-                        }
-                    }) { Text("Aggiungi", color = Mint) } },
-                    dismissButton = { TextButton(onClick = { savingGoal = null }) { Text("Annulla", color = Muted) } }
-                )
+@Composable private fun SignIn(app: AppModel) {
+    val scope = rememberCoroutineScope()
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var signup by remember { mutableStateOf(false) }
+    fun run(block: suspend () -> Unit) { if (app.loading) return; app.error = ""; app.banner = ""; app.loading = true; scope.launch { runCatching { block() }.onFailure { app.error = it.message ?: "Accesso non riuscito." }; app.loading = false } }
+    Box(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
+        LoginScreen(email, { email = it }, password, { password = it }, signup, { signup = it }, app.error, app.banner, app.loading, onForgot = {
+            if (email.isBlank()) app.error = "Inserisci prima il tuo indirizzo email."
+            else run { app.repo.requestPasswordReset(email); app.banner = "Se l’indirizzo è registrato, riceverai un’email per reimpostare la password." }
+        }) {
+            run {
+                if (signup) { app.banner = app.repo.signUp(email, password); app.repo.restoreSession()?.let { app.loading = false; app.session = it } }
+                else { val session = app.repo.login(email, password); app.loading = false; app.session = session; password = "" }
             }
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable internal fun Shell(app: AppModel, look: Look, onLook: (Look) -> Unit, launch: MutableState<Launch?>, lockOn: Boolean, onLock: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val data = app.data
+    val allowance = remember(data, app.currency, app.quote) { calculateAllowance(data, app.currency, app.quote) }
+    val budgets = remember(data, app.quote) { budgetLinesFor(data, LocalDate.now().toString().take(7), app.quote) }
+    LaunchedEffect(data, allowance, budgets, app.payments) { if (data.accounts.isNotEmpty()) FinanceWidgets.publish(context, data, allowance, app.currency, budgets) }
+
+    // Guida al primo accesso.
+    val targets = remember { TourTargets() }
+    var tour by remember { mutableStateOf<Int?>(null) }
+    val seen = remember { context.getSharedPreferences("finance_onboarding", 0) }
+    LaunchedEffect(app.session, app.ready) {
+        val active = app.session ?: return@LaunchedEffect
+        if (!app.ready || data.offlineSince != null || seen.getBoolean("done3_${active.userId}", false)) return@LaunchedEffect
+        // Chi usava già l'app su questo telefono rivede la guida una volta: con la 3.0 è cambiato tutto.
+        if (seen.getBoolean("done_${active.userId}", false)) tour = 0
+        else runCatching { app.repo.onboardingDone(active) }.onSuccess { if (it) seen.edit().putBoolean("done3_${active.userId}", true).apply() else tour = 0 }
+    }
+    LaunchedEffect(tour) { tour?.let { app.open(ANDROID_TOUR[it].page) } }
+    fun endTour() { tour = null; app.open(Page.HOME); val active = app.session ?: return; seen.edit().putBoolean("done3_${active.userId}", true).apply(); scope.launch { runCatching { app.repo.markOnboardingDone(active) } } }
+
+    // Widget, notifiche e tendina aprono un punto preciso.
+    LaunchedEffect(launch.value, app.ready) {
+        val target = launch.value ?: return@LaunchedEffect
+        if (!app.ready) return@LaunchedEffect
+        launch.value = null
+        when (target.where) {
+            "entry" -> app.newEntry(EntryDraft(accountId = target.account?.takeIf { id -> app.data.accounts.any { it.s("id") == id } }))
+            "confirm" -> {
+                app.open(Page.CONFIRM)
+                // Una ricorrenza prevista o un possibile doppione si scelgono dall'elenco.
+                val event = target.payment?.let(app.inbox::find)?.takeIf { it.status == PaymentStatus.PENDING }
+                val account = revolutAccount(app.data, app.inbox.accountId)
+                if (event != null && account != null && proposePayment(event, app.data, account.s("id"), app.inbox.learned) is PaymentProposal.New) app.editPayment(event)
+            }
+            "plan" -> app.openPlan(PlanTab.UPCOMING)
+            "budget" -> app.openPlan(PlanTab.BUDGET)
+            "cash" -> { app.open(Page.HOME); app.aligning = cashAccount(app.data)?.s("id") }
+            else -> app.open(Page.HOME)
+        }
+    }
+
+    BackHandler(app.canGoBack && app.entry == null) { app.back() }
+    CompositionLocalProvider(LocalTourTargets provides targets) {
+        Box(Modifier.fillMaxSize()) {
+            val haze = rememberHazeState()
+            val insets = WindowInsets.systemBars.asPaddingValues()
+            val bottom = insets.calculateBottomPadding() + 112.dp
+            // Con l'inserimento aperto la pagina sotto non si tocca e non viene letta dai lettori di schermo.
+            val covered = if (app.entry != null) Modifier.clearAndSetSemantics { } else Modifier
+            Column(covered.fillMaxSize().hazeSource(haze).background(Ink).padding(top = insets.calculateTopPadding())) {
+                Header(app)
+                if (data.offlineSince != null) Row(Modifier.padding(horizontal = 20.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.CloudOff, null, Modifier.size(16.dp), tint = Warning); Text("  Senza internet. ${widgetUpdatedLabel(LocalDateTime.ofInstant(Instant.ofEpochMilli(data.offlineSince), ZoneId.systemDefault()), LocalDateTime.now())}.", color = Muted, fontSize = 13.sp) }
+                if (app.error.isNotBlank() && app.entry == null) NoticeCard(app.error, true) { app.error = "" }
+                if (app.banner.isNotBlank()) { NoticeCard(app.banner, false) { app.banner = "" }; LaunchedEffect(app.banner) { kotlinx.coroutines.delay(6_000); app.banner = "" } }
+                PullToRefreshBox(app.loading, { app.refresh(fx = true) }, Modifier.weight(1f)) {
+                    AnimatedContent(app.page, transitionSpec = { if (effectsState.value) fadeIn(tween(180)) togetherWith fadeOut(tween(90)) else fadeIn(snap()) togetherWith fadeOut(snap()) }, label = "pagina") { page ->
+                        when (page) {
+                            Page.HOME -> HomeScreen(app, allowance, budgets, bottom)
+                            Page.MOVEMENTS -> MovementsScreen(app, bottom)
+                            Page.PLAN -> PlanScreen(app, budgets, bottom)
+                            Page.ANALYSIS -> AnalysisScreen(app, bottom)
+                            Page.ACCOUNTS -> AccountsScreen(app, bottom)
+                            Page.CONFIRM -> PaymentList(app.payments, data, app.inbox, app.loading, bottom, { app.addPayments(it) }, { app.editPayment(it) }, { app.ignorePayment(it) })
+                            Page.CATEGORIES -> CategoriesScreen(app, bottom)
+                            Page.ORGANIZE -> OrganizeScreen(app, bottom)
+                            Page.TRASH -> TrashScreen(app, bottom)
+                            Page.SETTINGS -> SettingsScreen(app, bottom) { tour = 0 }
+                            Page.LOOK -> LookScreen(app, look, onLook, bottom)
+                            Page.REVOLUT -> CardsScreen(bottom) { PaymentSettingsCard(data) }
+                            Page.ALERTS -> CardsScreen(bottom) { NotificationSettingsCard(); Panel { SwitchLine("Controllo dei contanti", "Una volta a settimana la Home chiede se la cifra è giusta", app.cashCheckOn) { app.remindCash(it) } } }
+                            Page.SECURITY -> CardsScreen(bottom) { BiometricSettingCard(lockOn, onLock) }
+                            Page.BACKUP -> CardsScreen(bottom) { BackupCard(data) }
+                            Page.UPDATES -> CardsScreen(bottom) { AppUpdateCenter() }
+                        }
+                    }
+                }
+            }
+            BottomBar(app, haze, covered.align(Alignment.BottomCenter).padding(bottom = insets.calculateBottomPadding() + 12.dp))
+            SnackbarHost(app.snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom)) { Snackbar(it, containerColor = PanelHigh, contentColor = OnInk, actionColor = Mint, dismissActionContentColor = Muted) }
+
+            app.entry?.let { start -> EntryFlow(app, start.draft, start.step) { app.entry = null } }
+            tour?.let { index -> TourOverlay(ANDROID_TOUR[index], index, ANDROID_TOUR.size, targets, { tour = (index - 1).coerceAtLeast(0) }, { if (index == ANDROID_TOUR.lastIndex) endTour() else tour = index + 1 }, { endTour() }) }
+        }
+    }
+    Dialogs(app, allowance)
+}
+
+@Composable private fun Header(app: AppModel) = Row(Modifier.fillMaxWidth().padding(start = if (app.page.main) 20.dp else 12.dp, end = 16.dp, top = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    if (!app.page.main) { RoundIcon(Icons.AutoMirrored.Filled.ArrowBack, "Indietro") { app.back() }; Spacer(Modifier.width(12.dp)) }
+    Text(app.page.title, Modifier.weight(1f), fontSize = if (app.page.main) 32.sp else 24.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    val hidden = hideAmountsState.value
+    RoundIcon(if (hidden) Icons.Default.VisibilityOff else Icons.Default.Visibility, if (hidden) "Mostra gli importi" else "Nascondi gli importi") { app.hideAmounts(!hidden) }
+    if (app.page.main) { Spacer(Modifier.width(8.dp)); RoundIcon(Icons.Default.Settings, "Impostazioni", Modifier.tourTarget("settings")) { app.open(Page.SETTINGS) } }
+}
+
+/** Barra di vetro sospesa. Prima di Android 12 la sfocatura non c'è e resta semitrasparente. */
+@Composable private fun BottomBar(app: AppModel, haze: HazeState, modifier: Modifier) {
+    val view = LocalView.current
+    val shape = RoundedCornerShape(36.dp)
+    val style = remember { HazeBlurStyle { blurRadius(22.dp) } }
+    val dark = paletteState.value.dark
+    val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 360
+    Row(modifier.padding(horizontal = 14.dp).widthIn(max = 520.dp).fillMaxWidth().shadow(if (dark) 0.dp else 10.dp, shape).clip(shape).hazeBlur(HazeInput.Sources(haze), style).background(Panel.copy(alpha = if (android.os.Build.VERSION.SDK_INT >= 31) .62f else .94f)).border(1.dp, OnInk.copy(alpha = .12f), shape).padding(horizontal = 8.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        @Composable fun RowScope.Tab(page: Page, icon: ImageVector) {
+            val on = app.page == page
+            Column(Modifier.weight(1f).tourTarget("nav:${page.name}").clip(RoundedCornerShape(24.dp)).selectable(on, role = Role.Tab) { view.tick(); app.open(page) }.padding(vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(icon, null, tint = if (on) Mint else Muted); Text(page.title, color = if (on) Mint else Muted, fontSize = if (narrow) 10.sp else 12.sp, softWrap = false, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+            }
+        }
+        Tab(Page.HOME, Icons.Default.Home); Tab(Page.MOVEMENTS, Icons.AutoMirrored.Filled.ReceiptLong)
+        Box(Modifier.padding(horizontal = 4.dp).size(58.dp).tourTarget("plus").clip(RoundedCornerShape(22.dp)).background(Mint).clickable(role = Role.Button) { view.tick(); app.newEntry() }, Alignment.Center) { Icon(Icons.Default.Add, "Registra un movimento", Modifier.size(30.dp), tint = AccentForeground) }
+        Tab(Page.PLAN, Icons.Default.CalendarMonth); Tab(Page.ANALYSIS, Icons.Default.PieChart)
+    }
+}
+
+@Composable private fun Dialogs(app: AppModel, allowance: Allowance) {
+    val data = app.data
+    fun close() { app.editor = null; app.error = "" }
+    when (val e = app.editor) {
+        is Editor.Account -> AccountDialog(app, e.item, ::close)
+        is Editor.Recurring -> RecurringDialog(app, e.item, ::close)
+        is Editor.Goal -> GoalDialog(app, e.item, ::close)
+        is Editor.Budget -> BudgetDialog(app, e.item, ::close)
+        is Editor.Category -> CategoryDialog(app, e.item, parent = e.parent, onDismiss = ::close)
+        is Editor.Debt -> DebtDialog(app, e.item, ::close)
+        null -> Unit
+    }
+    app.deleting?.let { DeleteDialog(it, data, { app.deleting = null }) { target -> app.delete(target) } }
+    app.aligning?.let { id -> data.accounts.firstOrNull { it.s("id") == id }?.let { AlignSheet(app, it) { app.aligning = null } } }
+    app.settling?.let { SettleRecurringDialog(data, it, app.loading, app.error, { app.settling = null }) { choice -> app.settle(it, choice) } }
+    if (app.affording) AffordSheet(app, allowance) { app.affording = false }
+    app.saving?.let { goal ->
+        var amount by remember { mutableStateOf("") }
+        val value = parseBalance(amount)?.takeIf { it > 0 }
+        FormDialog("Aggiungi ai risparmi", app.error, app.loading, { app.saving = null }, { app.save("savings_goals", goal.s("id"), json("current_amount" to goal.d("current_amount") + value!!)) { app.saving = null } }, "Aggiungi", value != null) {
+            Text("Segna quanto hai messo da parte. Non sposta soldi dai conti e non cambia il saldo.", color = Muted, fontSize = 14.sp); Field("Quanto", amount, true) { amount = it }
+        }
+    }
+    app.receiptView?.let { (title, image) -> AlertDialog({ app.receiptView = null }, { TextButton({ app.receiptView = null }) { Text("Chiudi", color = Mint) } }, containerColor = Panel, title = { Text(title) }, text = { Image(image, "Foto dello scontrino", Modifier.fillMaxWidth().heightIn(max = 520.dp), contentScale = ContentScale.Fit) }) }
 }

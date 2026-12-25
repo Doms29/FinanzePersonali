@@ -22,11 +22,12 @@ object FinanceBackup {
             addProperty("version", 1)
             addProperty("exported_at", exportedAt.toString())
             add("accounts", array(data.accounts))
-            add("transactions", array(data.transactions))
+            add("transactions", array(data.transactions.map(::forServer)))
             add("recurring_rules", array(data.recurring))
             add("savings_goals", array(data.goals))
             add("categories", array(data.categories))
             add("budgets", array(data.budgets))
+            add("person_debts", array(data.debts))
         }
         return GsonBuilder().setPrettyPrinting().serializeNulls().disableHtmlEscaping().create().toJson(root)
     }

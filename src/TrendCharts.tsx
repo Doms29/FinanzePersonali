@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react'
-import { formatCurrency } from './lib/currency'
+import { displayCurrency as formatCurrency } from './lib/currency'
 import type { Currency } from './lib/currency'
 import { monthLabel } from './lib/trends'
 import type { CategoryComparison, MonthBalance, MonthTotals } from './lib/trends'
@@ -9,9 +9,9 @@ import type { CategoryComparison, MonthBalance, MonthTotals } from './lib/trends
 // categoriali blu/arancione (entrate/uscite), due tonalità di blu per il confronto tra mesi.
 const C = {
   series1: '#338ced', series2: '#e76624',
-  previous: '#1b64be', current: '#84b9f3',
-  surface: '#121d2e', grid: '#253247', baseline: '#3a4a63',
-  text: '#e8edf5', muted: '#9eabc0',
+  previous: 'var(--chart-previous)', current: 'var(--chart-current)',
+  surface: 'var(--c-121d2e)', grid: 'var(--c-253247)', baseline: 'var(--c-34445c)',
+  text: 'var(--c-e8edf5)', muted: 'var(--c-9eabc0)',
 }
 const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif'
 

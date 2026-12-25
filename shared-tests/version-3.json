@@ -1,0 +1,142 @@
+{
+  "categories": [
+    { "id": "food", "name": "Cibo e bar", "kind": "expense", "parent_id": null },
+    { "id": "out", "name": "Fuori casa", "kind": "expense", "parent_id": "food" },
+    { "id": "bar", "name": "Bar e snack", "kind": "expense", "parent_id": "food" },
+    { "id": "gifts", "name": "Regali fatti", "kind": "expense", "parent_id": null },
+    { "id": "mine", "name": "Mia", "kind": "both", "parent_id": null },
+    { "id": "giftsin", "name": "Regali ricevuti", "kind": "income", "parent_id": null }
+  ],
+  "groupByMain": [
+    { "name": "sottocategorie, nome storico e senza categoria",
+      "parts": [
+        { "amount": 10.10, "category_id": "out", "category": "Fuori casa" },
+        { "amount": 1.20, "category_id": "bar", "category": "Bar e snack" },
+        { "amount": 2, "category_id": "food", "category": "Cibo e bar" },
+        { "amount": 3, "category_id": null, "category": "bar e snack" },
+        { "amount": 7, "category_id": "mine", "category": "Mia" },
+        { "amount": 5, "category_id": null, "category": null },
+        { "amount": 4, "category_id": null, "category": "Vecchia" }
+      ],
+      "expected": [
+        { "id": "food", "name": "Cibo e bar", "amount": 16.30, "children": [["Fuori casa", 10.10], ["Bar e snack", 4.20], ["Altro", 2]] },
+        { "id": "mine", "name": "Mia", "amount": 7, "children": [] },
+        { "id": null, "name": "Senza categoria", "amount": 5, "children": [] },
+        { "id": null, "name": "Vecchia", "amount": 4, "children": [] }
+      ] }
+  ],
+  "catalogMatch": [
+    { "text": "Pizza con Anna", "type": "expense", "expected": "Fuori casa" },
+    { "text": "Tangenziale nord", "type": "expense", "expected": "Pedaggi e parcheggi" },
+    { "text": "CreditLine", "type": "expense", "expected": "Prestiti e carte" },
+    { "text": "KLARNA", "type": "expense", "expected": "Acquisti a rate" },
+    { "text": "Panettone zia", "type": "expense", "expected": "Regali fatti" },
+    { "text": "Zia rimborso", "type": "expense", "expected": "Soldi restituiti" },
+    { "text": "Zia rimborso", "type": "income", "expected": "Rimborsi ricevuti" },
+    { "text": "Regalo Natale", "type": "income", "expected": "Regali ricevuti" },
+    { "text": "Barca a vela", "type": "expense", "expected": null },
+    { "text": "Timbro", "type": "expense", "expected": null },
+    { "text": "Supermercati riuniti", "type": "expense", "expected": null },
+    { "text": "Farmacie comunali e Farmaciadue", "type": "expense", "expected": "Farmacia e visite" },
+    { "text": "Prime Video", "type": "expense", "expected": "Abbonamenti" },
+    { "text": "", "type": "expense", "expected": null }
+  ],
+  "suggestCategory": [
+    { "name": "dal catalogo", "text": "pizza", "type": "expense", "history": [], "expected": "out" },
+    { "name": "vince l'ultima scelta", "text": "PIZZA", "type": "expense", "history": [
+      { "description": "Pizza", "type": "expense", "category_id": "out", "occurred_on": "2026-01-01" },
+      { "description": "pizza", "type": "expense", "category_id": "mine", "occurred_on": "2026-02-01" }], "expected": "mine" },
+    { "name": "categoria non più esistente", "text": "caffè", "type": "expense", "history": [
+      { "description": "caffè", "type": "expense", "category_id": "sparita", "occurred_on": "2026-02-01" }], "expected": "bar" },
+    { "name": "catalogo senza quella categoria", "text": "benzina", "type": "expense", "history": [], "expected": null },
+    { "name": "giroconto", "text": "pizza", "type": "transfer", "history": [], "expected": null }
+  ],
+  "quickEntry": {
+    "today": "2026-03-01",
+    "accounts": [{ "id": "c", "name": "Contanti" }, { "id": "r", "name": "Revolut" }, { "id": "b", "name": "Banca Intesa" }],
+    "cases": [
+      { "text": "12 pizza contanti", "expected": { "amount": 12, "type": "expense", "description": "Pizza", "account_id": "c", "occurred_on": "2026-03-01" } },
+      { "text": "pizza con Anna 12,50 € revolut ieri", "expected": { "amount": 12.5, "type": "expense", "description": "Pizza con Anna", "account_id": "r", "occurred_on": "2026-02-28" } },
+      { "text": "+30 regalo nonna in contanti", "expected": { "amount": 30, "type": "income", "description": "Regalo nonna", "account_id": "c", "occurred_on": "2026-03-01" } },
+      { "text": "ricevuto 1.250,00 euro stipendio su banca", "expected": { "amount": 1250, "type": "income", "description": "Stipendio", "account_id": "b", "occurred_on": "2026-03-01" } },
+      { "text": "€3 caffè l'altro ieri", "expected": { "amount": 3, "type": "expense", "description": "Caffè", "account_id": null, "occurred_on": "2026-02-27" } },
+      { "text": "8", "expected": { "amount": 8, "type": "expense", "description": "", "account_id": null, "occurred_on": "2026-03-01" } },
+      { "text": "pizza", "expected": null },
+      { "text": "2 pizze 16", "expected": null },
+      { "text": "0 pizza", "expected": null }
+    ]
+  },
+  "frequent": {
+    "today": "2026-03-01",
+    "transactions": [
+      { "id": "1", "description": "Caffè", "amount": 1.2, "type": "expense", "occurred_on": "2026-02-20", "account_id": "c" },
+      { "id": "2", "description": "caffè", "amount": 1.2, "type": "expense", "occurred_on": "2026-02-27", "account_id": "c" },
+      { "id": "3", "description": "Caffè", "amount": 1.2, "type": "expense", "occurred_on": "2026-02-10", "account_id": "c" },
+      { "id": "4", "description": "Pizza", "amount": 8, "type": "expense", "occurred_on": "2026-02-01", "account_id": "r" },
+      { "id": "5", "description": "Pizza", "amount": 8, "type": "expense", "occurred_on": "2026-02-08", "account_id": "r" },
+      { "id": "6", "description": "Pizza", "amount": 9, "type": "expense", "occurred_on": "2026-02-09", "account_id": "r" },
+      { "id": "7", "description": "Netflix", "amount": 7, "type": "expense", "occurred_on": "2026-02-02", "account_id": "r", "recurring_rule_id": "x" },
+      { "id": "8", "description": "Netflix", "amount": 7, "type": "expense", "occurred_on": "2026-01-02", "account_id": "r", "recurring_rule_id": "x" },
+      { "id": "9", "description": "Vecchio", "amount": 5, "type": "expense", "occurred_on": "2025-10-01", "account_id": "c" },
+      { "id": "10", "description": "Vecchio", "amount": 5, "type": "expense", "occurred_on": "2026-01-01", "account_id": "c" }
+    ],
+    "expected": ["2", "5"]
+  },
+  "duplicates": [
+    { "name": "uguale", "next": { "description": "CAFFÈ ", "amount": 1.2, "type": "expense", "occurred_on": "2026-02-27", "account_id": "c" }, "expected": "2" },
+    { "name": "altro giorno", "next": { "description": "Caffè", "amount": 1.2, "type": "expense", "occurred_on": "2026-02-28", "account_id": "c" }, "expected": null },
+    { "name": "altro conto", "next": { "description": "Caffè", "amount": 1.2, "type": "expense", "occurred_on": "2026-02-27", "account_id": "r" }, "expected": null }
+  ],
+  "previousPrice": [
+    { "name": "abbonamento aumentato", "past": [["2026-01-05", 7.99], ["2026-02-05", 7.99]], "date": "2026-03-05", "amount": 9.99, "expected": 7.99 },
+    { "name": "stesso prezzo", "past": [["2026-01-05", 7.99], ["2026-02-05", 7.99]], "date": "2026-03-05", "amount": 7.99, "expected": null },
+    { "name": "non mensile", "past": [["2026-02-01", 8], ["2026-02-05", 8]], "date": "2026-03-05", "amount": 12, "expected": null },
+    { "name": "un solo pagamento", "past": [["2026-02-05", 8]], "date": "2026-03-05", "amount": 12, "expected": null }
+  ],
+  "difference": {
+    "today": "2026-05-25",
+    "transactions": [
+      { "id": "old", "description": "Vecchio", "amount": 72, "type": "expense", "occurred_on": "2026-05-03", "created_at": "2026-05-03T10:00:00+00:00", "account_id": "r", "to_account_id": null },
+      { "id": "fix", "description": "Rettifica saldo", "amount": 90, "type": "income", "occurred_on": "2026-05-24", "created_at": "2026-05-24T12:00:00+00:00", "account_id": "c", "to_account_id": null, "is_adjustment": true },
+      { "id": "gift", "description": "Libro", "amount": 68, "type": "expense", "occurred_on": "2026-05-24", "created_at": "2026-05-24T15:00:00+00:00", "account_id": "r", "to_account_id": null },
+      { "id": "in", "description": "Lotteria", "amount": 70, "type": "income", "occurred_on": "2026-05-25", "created_at": "2026-05-25T09:00:00+00:00", "account_id": "c", "to_account_id": null },
+      { "id": "a", "description": "Cibo", "amount": 4, "type": "expense", "occurred_on": "2026-05-25", "created_at": "2026-05-25T10:00:00+00:00", "account_id": "c", "to_account_id": null },
+      { "id": "b", "description": "cibo", "amount": 4, "type": "expense", "occurred_on": "2026-05-25", "created_at": "2026-05-25T10:00:01+00:00", "account_id": "c", "to_account_id": null },
+      { "id": "atm", "description": "Prelievo", "amount": 50, "type": "transfer", "occurred_on": "2026-05-25", "created_at": "2026-05-25T11:00:00+00:00", "account_id": "r", "to_account_id": "c" }
+    ],
+    "cases": [
+      { "name": "soldi in più nell'app", "current": 472, "actual": 400, "difference": -72, "since": "2026-05-24", "suspects": [["in", "wrong_account", -2], ["gift", "other_account", -4]] },
+      { "name": "doppione", "current": 100, "actual": 104, "difference": 4, "since": "2026-05-24", "suspects": [["a", "duplicate", 0], ["b", "wrong_account", 0]] },
+      { "name": "tutto torna", "current": 100, "actual": 100, "difference": 0, "since": "2026-05-24", "suspects": [] }
+    ],
+    "rows": ["atm", "b", "a", "in"]
+  },
+  "perDay": [
+    { "amount": 410, "today": "2026-12-25", "next": "2027-01-27", "expected": 12.42 },
+    { "amount": 10, "today": "2026-12-26", "next": "2026-12-27", "expected": 10 },
+    { "amount": -5, "today": "2026-12-26", "next": "2026-12-30", "expected": 0 }
+  ],
+  "afford": [
+    { "available": 100, "price": 20, "left": 80, "perDay": 8, "level": "yes" },
+    { "available": 100, "price": 80, "left": 20, "perDay": 2, "level": "tight" },
+    { "available": 100, "price": 100.5, "left": -0.5, "perDay": 0, "level": "no" }
+  ],
+  "instalments": [
+    { "name": "tre rate mensili", "rule": { "type": "expense", "amount": 33.33, "frequency": "monthly", "interval_count": 1, "day_of_month": 31, "next_due": "2027-01-31", "end_date": "2027-03-31", "active": true }, "expected": { "count": 3, "total": 99.99, "last": "2027-03-31" } },
+    { "name": "senza fine", "rule": { "type": "expense", "amount": 10, "frequency": "monthly", "interval_count": 1, "day_of_month": 1, "next_due": "2027-01-01", "end_date": null, "active": true }, "expected": null }
+  ],
+  "spread": [
+    { "name": "annuale a metà strada", "today": "2026-07-02", "next": "2026-07-27", "share": 30, "expected": 179.51, "rule": { "type": "expense", "amount": 360, "frequency": "yearly", "interval_count": 1, "day_of_month": 1, "next_due": "2027-01-01", "end_date": null, "active": true, "spread_monthly": true } },
+    { "name": "non attivata", "today": "2026-07-02", "next": "2026-07-27", "share": 30, "expected": 0, "rule": { "type": "expense", "amount": 360, "frequency": "yearly", "interval_count": 1, "day_of_month": 1, "next_due": "2027-01-01", "end_date": null, "active": true, "spread_monthly": false } },
+    { "name": "cade prima dello stipendio", "today": "2026-12-28", "next": "2027-01-27", "share": 30, "expected": 0, "rule": { "type": "expense", "amount": 360, "frequency": "yearly", "interval_count": 1, "day_of_month": 1, "next_due": "2027-01-01", "end_date": null, "active": true, "spread_monthly": true } },
+    { "name": "mensile", "today": "2026-12-28", "next": "2027-01-27", "share": null, "expected": 0, "rule": { "type": "expense", "amount": 360, "frequency": "monthly", "interval_count": 1, "day_of_month": 1, "next_due": "2027-02-01", "end_date": null, "active": true, "spread_monthly": true } }
+  ],
+  "debts": [
+    { "name": "devo io", "debt": { "id": "d", "direction": "i_owe", "amount": 200 }, "expected": { "paid": 150.5, "left": 49.5, "done": false } },
+    { "name": "mi devono", "debt": { "id": "e", "direction": "they_owe", "amount": 20 }, "expected": { "paid": 25, "left": 0, "done": true } }
+  ],
+  "debtTransactions": [
+    { "person_debt_id": "d", "type": "expense", "amount": 100.5 }, { "person_debt_id": "d", "type": "expense", "amount": 50 },
+    { "person_debt_id": "d", "type": "income", "amount": 200 }, { "person_debt_id": "e", "type": "income", "amount": 25 }, { "person_debt_id": null, "type": "income", "amount": 5 }
+  ]
+}

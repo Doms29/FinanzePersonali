@@ -1,12 +1,14 @@
-import type { Account, Category, Goal, Recurring, Tx } from '../types'
+import type { Account, Category, DeletedTx, Goal, Recurring, Tx } from '../types'
 import type { Budget } from '../lib/budgets'
+import type { PersonDebt } from '../lib/moneyTools'
 import type { Currency } from '../lib/currency'
 import type { Session } from '@supabase/supabase-js'
 import type { Messages } from './useMessages'
 import type { Preferences } from './usePreferences'
 import { convertCurrency } from '../lib/currency'
 import { errorMessage } from '../lib/errorMessage'
-import { euro } from '../lib/format'
+import { euro, today } from '../lib/format'
+import { trashDaysLeft } from '../lib/moneyTools'
 import { supabase } from '../lib/supabase'
 import { useEffect, useState } from 'react'
 
@@ -21,6 +23,9 @@ export function useFinanceData(session: Session | null, messages: Messages, pref
   const [categories, setCategories] = useState<Category[]>([])
   const [loading, setLoading] = useState(false)
   const [budgets, setBudgets] = useState<Budget[]>([])
+  const [debts, setDebts] = useState<PersonDebt[]>([])
+  const [trash, setTrash] = useState<DeletedTx[]>([])
+  const [expiredTrash, setExpiredTrash] = useState<DeletedTx[]>([])
 
   /** Ricarica tutto; restituisce conti e movimenti appena letti, null se il caricamento non riesce. */
   async function loadAll(): Promise<{ accounts: Account[]; transactions: Tx[] } | null> {
@@ -51,6 +56,19 @@ export function useFinanceData(session: Session | null, messages: Messages, pref
         allTransactions.push(...batch)
         if (batch.length < pageSize) break
       }
+      // Tabelle della 3.0: se il database non è ancora aggiornato il sito funziona lo stesso.
+      const extra = await Promise.all([
+        supabase.from('person_debts').select('*').order('created_at', { ascending: false }),
+        supabase.from('deleted_transactions').select('*').order('deleted_at', { ascending: false }).limit(500),
+      ])
+      const missing = (code?: string) => code === '42P01' || code === 'PGRST205'
+      for (const r of extra) if (r.error && !missing(r.error.code)) throw r.error
+      setDebts(((extra[0].data ?? []) as PersonDebt[]).map(d => ({ ...d, amount: Number(d.amount) })))
+      const deleted = (extra[1].data ?? []) as DeletedTx[]
+      const alive = (d: DeletedTx) => trashDaysLeft(d.deleted_at.slice(0, 10), today()) > 0
+      setTrash(deleted.filter(alive))
+      const expired = deleted.filter(d => !alive(d))
+      if (expired.length > 0) setExpiredTrash(expired)
       const allAccounts = (results[0].data ?? []) as Account[]
       setAccounts(allAccounts)
       setRecurring((results[1].data ?? []) as Recurring[])
@@ -112,6 +130,9 @@ export function useFinanceData(session: Session | null, messages: Messages, pref
     setCategories,
     budgets,
     setBudgets,
+    debts,
+    trash,
+    expiredTrash,
     loading,
     setLoading,
     loadAll,

@@ -84,7 +84,7 @@ private fun daysBetween(a: String, b: String): Long = runCatching { abs(ChronoUn
 
 /** Che cosa proporre all'utente per un pagamento. */
 internal sealed interface PaymentProposal {
-    data class New(val category: String?) : PaymentProposal
+    data class New(val category: String?, /** Quanto costava prima, se è aumentato. */ val before: Double? = null) : PaymentProposal
     /** Sembra una ricorrenza prevista (es. lo stipendio): confermandola la data prevista risulta gestita. */
     data class Planned(val rule: JsonObject) : PaymentProposal
     /** Sembra già registrato. */
@@ -107,7 +107,7 @@ internal fun proposePayment(event: PaymentEvent, data: FinanceData, accountId: S
     data.recurring.filter { it.b("active") && it.s("type") == event.type && it.s("account_id") == accountId && looksPlanned(event, it.s("description"), it.d("amount"), it.s("next_due")) }
         .minWithOrNull(compareBy({ abs(it.d("amount") - event.amount) }, { daysBetween(it.s("next_due"), event.date) }))
         ?.let { return PaymentProposal.Planned(it) }
-    return PaymentProposal.New(suggestCategory(event, data, learned))
+    return PaymentProposal.New(suggestCategory(event, data, learned), runCatching { previousPrice(data.transactions, event.merchant, event.type, event.amount, LocalDate.parse(event.date)) }.getOrNull())
 }
 
 /** Categoria scelta l'ultima volta per lo stesso negozio, solo se esiste ancora ed è adatta al tipo. */
@@ -116,7 +116,9 @@ internal fun suggestCategory(event: PaymentEvent, data: FinanceData, learned: Ma
     val name = learned["${event.type}|$key"] ?: data.transactions
         .filter { it.s("type") == event.type && merchantKey(it.s("description")) == key && validSplits(it) == null && it.s("category").isNotBlank() }
         .maxByOrNull { it.s("occurred_on") }?.s("category")
-    return data.categories.firstOrNull { it.s("name").equals(name, true) && it.s("kind") in listOf(event.type, "both") }?.s("name")
+    data.categories.firstOrNull { it.s("name").equals(name, true) && it.s("kind") in listOf(event.type, "both") }?.let { return it.s("name") }
+    // Mai visto prima: si prova con le parole più comuni (pizza, tangenziale…).
+    return data.categories.firstOrNull { it.s("id") == suggestCategoryId(event.merchant, event.type, data.categories, emptyList()) }?.s("name")
 }
 
 /** Provenienza come nell'importazione dell'estratto conto; se il pocket ha già un nome nei movimenti, si riusa. */
@@ -138,9 +140,12 @@ internal fun revolutAccount(data: FinanceData, chosen: String?): JsonObject? =
 
 internal fun paymentTitle(event: PaymentEvent): String = "${event.merchant} · ${signedAmount(event.type, money(event.amount, event.currency))}"
 
+private fun raise(event: PaymentEvent, before: Double?): String =
+    if (before != null && event.type == "expense" && cents(event.amount) - cents(before) >= 50) " Costa ${money(event.amount - before, event.currency)} più del solito." else ""
+
 internal fun proposalText(event: PaymentEvent, proposal: PaymentProposal?): String = when (proposal) {
-    is PaymentProposal.Planned -> "È “${proposal.rule.s("description")}”, previsto il ${formatDate(proposal.rule.s("next_due"))}?"
+    is PaymentProposal.Planned -> "È “${proposal.rule.s("description")}”, previsto il ${formatDate(proposal.rule.s("next_due"))}?" + raise(event, proposal.rule.d("amount"))
     is PaymentProposal.Duplicate -> "Forse c’è già: “${proposal.transaction.s("description")}” del ${formatDate(proposal.transaction.s("occurred_on"))}."
-    is PaymentProposal.New -> proposal.category?.let { "Aggiungere in “$it”?" } ?: "Aggiungere senza categoria?"
+    is PaymentProposal.New -> (proposal.category?.let { "Aggiungere in “$it”?" } ?: "Aggiungere senza categoria?") + raise(event, proposal.before)
     null -> if (event.type == "income") "Aggiungere questa entrata?" else "Aggiungere questa uscita?"
 }

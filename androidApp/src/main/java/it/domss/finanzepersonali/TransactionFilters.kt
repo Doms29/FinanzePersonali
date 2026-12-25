@@ -20,10 +20,14 @@ internal data class TxFilters(
 /** Prefisso per le categorie "storiche": movimenti con il solo nome della categoria, senza category_id. */
 internal const val LEGACY_CATEGORY_PREFIX = "legacy:"
 
-/** Un movimento diviso corrisponde se almeno una delle sue parti corrisponde (categoria e testo). */
-internal fun filterTransactions(rows: List<JsonObject>, filters: TxFilters): List<JsonObject> {
+/**
+ * Un movimento diviso corrisponde se almeno una delle sue parti corrisponde (categoria e testo).
+ * Scegliendo una categoria principale si vedono anche le sue sottocategorie.
+ */
+internal fun filterTransactions(rows: List<JsonObject>, filters: TxFilters, categories: List<JsonObject> = emptyList()): List<JsonObject> {
+    val children = categories.filter { filters.category != "all" && it.s("parent_id") == filters.category }.map { it.s("id") }.toSet()
     val term = filters.search.trim().lowercase(Locale.ITALIAN)
-    fun categoryMatches(p: JsonObject) = p.s("category_id") == filters.category ||
+    fun categoryMatches(p: JsonObject) = p.s("category_id") == filters.category || p.s("category_id") in children ||
         (p.s("category_id").isEmpty() && filters.category.startsWith(LEGACY_CATEGORY_PREFIX) &&
             p.s("category") == filters.category.removePrefix(LEGACY_CATEGORY_PREFIX))
     return rows.filter { t ->

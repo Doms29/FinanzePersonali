@@ -23,3 +23,9 @@ local.properties
 # Estratti conto bancari (dati personali): mai nel repository
 account-statement*.csv
 *statement*.csv
+
+# File di lavoro
+.gradle/
+.kotlin/
+node_modules/
+*.tsbuildinfo

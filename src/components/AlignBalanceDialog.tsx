@@ -1,137 +1,110 @@
-import type { FormEvent } from 'react'
-import type { Account, Recurring } from '../types'
-import { X } from 'lucide-react'
-import { balanceDifference, parseBalance } from '../lib/balanceAdjustment'
+import type { Account, Recurring, Tx } from '../types'
+import { Dialog } from './Dialog'
+import { calculateAccountBalance } from '../lib/accountBalance'
+import { dateLabel, euro, today } from '../lib/format'
 import { errorMessage } from '../lib/errorMessage'
-import { dateLabel, euro } from '../lib/format'
-import { settleLabel } from '../lib/recurringSettlement'
-import { useEffect, useRef, useState } from 'react'
+import { findDifference } from '../lib/moneyTools'
+import { parseBalance } from '../lib/balanceAdjustment'
+import { settleLabel, upcomingRules } from '../lib/recurringSettlement'
+import { useFinance } from '../state/FinanceContext'
+import { useState } from 'react'
 
-/** Finestra "Allinea saldo": si scrive il saldo reale e si vede la differenza prima di confermare. */
-export function AlignBalanceDialog({
-  account,
-  balance,
-  upcoming,
-  busy,
-  onClose,
-  onSave,
-}: {
-  account: Account
-  balance: number
-  /** Ricorrenze del conto in arrivo: potrebbero essere già comprese nel saldo reale. */
-  upcoming: Recurring[]
-  busy: boolean
-  onClose: () => void
-  onSave: (account: Account, actual: number) => Promise<void>
-}) {
+/** Mostra la finestra per il conto scelto (Home e Conti). */
+export function AlignBalance() {
+  const { aligningAccount, setAligningAccount, recurring } = useFinance()
+  if (!aligningAccount) return null
+  return <AlignBalanceDialog key={aligningAccount.id} account={aligningAccount} upcoming={upcomingRules(recurring, aligningAccount.id, today())} onClose={() => setAligningAccount(null)} />
+}
+
+/**
+ * "Allinea saldo" e "Trova la differenza": si scrive quanto c'è davvero, il sito mostra quali movimenti
+ * possono spiegare la differenza e, se non si trova, la registra come rettifica.
+ */
+function AlignBalanceDialog({ account, upcoming, onClose }: { account: Account; upcoming: Recurring[]; onClose: () => void }) {
+  const { accounts, transactions, busy, alignBalance, moveToAccount, deleteTransaction, cashAccount, markCashChecked } = useFinance()
   const [value, setValue] = useState('')
   const [error, setError] = useState('')
-  const dialog = useRef<HTMLElement | null>(null)
+  const [all, setAll] = useState(false)
+  const show = (n: number) => euro(n, account.currency)
+  const balance = calculateAccountBalance(account.id, account.opening_balance, transactions, today())
   const actual = parseBalance(value)
-  const difference = actual === null ? null : balanceDifference(balance, actual)
+  const report = actual === null ? null : findDifference(account.id, balance, actual, transactions, today())
+  const others = accounts.filter(a => a.id !== account.id && a.currency === account.currency)
+  const checked = () => { if (account.id === cashAccount?.id) markCashChecked() }
 
-  // Alla chiusura il focus torna al pulsante che ha aperto la finestra.
-  useEffect(() => {
-    const trigger = document.activeElement as HTMLElement | null
-    dialog.current?.querySelector('input')?.focus()
-    return () => trigger?.focus()
-  }, [])
-  useEffect(() => {
-    const handleKeys = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !busy) return onClose()
-      if (event.key !== 'Tab') return
-      const focusable = dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)')
-      if (!focusable?.length) return
-      const first = focusable[0]
-      const last = focusable[focusable.length - 1]
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault()
-        last.focus()
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault()
-        first.focus()
-      }
-    }
-    window.addEventListener('keydown', handleKeys)
-    return () => window.removeEventListener('keydown', handleKeys)
-  }, [busy, onClose])
-
-  async function submit(event: FormEvent) {
-    event.preventDefault()
-    if (actual === null) return setError('Scrivi il saldo reale, per esempio 1.240,50.')
+  async function align() {
+    if (actual === null) return
     setError('')
     try {
-      await onSave(account, actual)
+      await alignBalance(account, actual)
+      checked()
     } catch (e) {
       setError(errorMessage(e))
     }
   }
-
+  const sign = (t: Tx) => (t.type === 'income' ? '+' : t.type === 'expense' ? '−' : '')
   return (
-    <div className="dialog-backdrop">
-      <section ref={dialog} className="dialog-card" role="dialog" aria-modal="true" aria-labelledby="align-title">
-        <div className="panel-head">
-          <div>
-            <p className="eyebrow">ALLINEA SALDO</p>
-            <h2 id="align-title">{account.name}</h2>
-          </div>
-          <button type="button" className="icon-btn" aria-label="Chiudi" disabled={busy} onClick={onClose}>
-            <X size={17} />
-          </button>
-        </div>
-        <p className="muted">
-          Per l’app hai {euro(balance, account.currency)}. Scrivi quanto hai davvero: la differenza viene registrata
-          come rettifica e non conta in entrate, uscite e budget.
-        </p>
-        <form className="stack-form" onSubmit={submit}>
-          <label htmlFor="align-balance">Saldo reale di oggi ({account.currency})</label>
-          <input
-            id="align-balance"
-            type="text"
-            inputMode="text"
-            autoComplete="off"
-            placeholder="Es. 1.240,50"
-            value={value}
-            onChange={event => {
-              setValue(event.target.value)
-              setError('')
-            }}
-            aria-describedby="align-difference"
-          />
-          <p id="align-difference" className="muted" aria-live="polite">
-            {difference === null
-              ? 'Differenza: —'
-              : difference === 0
-                ? 'Il saldo è già corretto.'
-                : `Differenza: ${difference > 0 ? '+' : '−'}${euro(Math.abs(difference), account.currency)}`}
-          </p>
-          {upcoming.length > 0 && (
-            <div className="notice-card align-upcoming">
-              <b>In arrivo su questo conto</b>
-              {upcoming.map(r => (
-                <p key={r.id}>
-                  {r.description}, {euro(Number(r.amount), account.currency)}, il {dateLabel(r.next_due)}. Se è già nel
-                  saldo che scrivi, poi vai in Ricorrenze e tocca “{settleLabel(r.type)}” → “Sì, è già nel mio saldo”:
-                  così non verrà contato due volte.
-                </p>
-              ))}
+    <Dialog title={account.name} busy={busy} onClose={onClose}>
+      <p className="muted">Per l’app hai {show(balance)}. Quanto hai davvero?</p>
+      <label htmlFor="align-balance">Saldo reale di oggi ({account.currency})</label>
+      <input id="align-balance" data-autofocus autoComplete="off" placeholder="Es. 1.240,50" value={value} onChange={e => { setValue(e.target.value); setError('') }} aria-describedby="align-difference" />
+      <p id="align-difference" className="align-result" aria-live="polite">
+        {!report ? (value ? 'Scrivi un importo, per esempio 1.240,50.' : '') : report.difference === 0 ? 'Tutto torna.' : report.difference > 0 ? `Hai ${show(report.difference)} in più di quanto dice l’app.` : `Ti mancano ${show(-report.difference)} rispetto all’app.`}
+      </p>
+      {report && report.difference === 0 && (
+        <button className="primary full-width" onClick={() => { checked(); onClose() }}>
+          Fatto
+        </button>
+      )}
+      {report && report.difference !== 0 && (
+        <>
+          {report.suspects.length > 0 && <p className="muted">Potrebbe essere uno di questi:</p>}
+          {report.suspects.slice(0, 4).map(({ tx, reason, left }) => {
+            const from = accounts.find(a => a.id === tx.account_id)
+            return (
+              <div className="suspect" key={tx.id + reason}>
+                <div className="grow">
+                  <b>{tx.description}</b>
+                  <small>
+                    {dateLabel(tx.occurred_on)} ·{' '}
+                    {reason === 'other_account' ? `segnato ${from ? `su ${from.name}` : 'senza conto'}: era qui?` : reason === 'wrong_account' ? 'segnato qui: era su un altro conto?' : 'sembra scritto due volte'}
+                    {left !== 0 && ` Resterebbero ${show(Math.abs(left))} da spiegare.`}
+                  </small>
+                </div>
+                <strong>{sign(tx)}{show(Number(tx.amount))}</strong>
+                {reason === 'duplicate' ? (
+                  <button className="secondary" disabled={busy} onClick={() => void deleteTransaction(tx.id)}>Elimina il doppione</button>
+                ) : reason === 'other_account' ? (
+                  (!from || from.currency === account.currency) && <button className="secondary" disabled={busy} onClick={() => void moveToAccount(tx, account.id)}>Sì, sposta su {account.name}</button>
+                ) : (
+                  others.slice(0, 2).map(o => <button key={o.id} className="secondary" disabled={busy} onClick={() => void moveToAccount(tx, o.id)}>Era su {o.name}</button>)
+                )}
+              </div>
+            )
+          })}
+          {report.rows.length > 0 && (
+            <button className="text-button" onClick={() => setAll(!all)}>
+              {all ? 'Nascondi i movimenti' : `Vedi i ${report.rows.length} movimenti dal ${dateLabel(report.since)}`}
+            </button>
+          )}
+          {all && report.rows.slice(0, 40).map(t => (
+            <div className="compact-row" key={t.id}>
+              <div className="grow"><b>{t.description}</b><small>{dateLabel(t.occurred_on)}</small></div>
+              <strong>{sign(t)}{show(Number(t.amount))}</strong>
             </div>
-          )}
-          {error && (
-            <p className="error" role="alert">
-              {error}
+          ))}
+          {upcoming.map(r => (
+            <p className="notice-card" key={r.id}>
+              In arrivo: {r.description}, {show(Number(r.amount))}, il {dateLabel(r.next_due)}. Se è già in questi soldi, prima tocca “{settleLabel(r.type)}” in Piano, così non conta due volte.
             </p>
-          )}
-          <div className="form-actions">
-            <button type="button" className="secondary" disabled={busy} onClick={onClose}>
-              Annulla
-            </button>
-            <button type="submit" className="primary" disabled={busy || difference === 0}>
-              {busy ? 'Salvataggio…' : 'Allinea saldo'}
-            </button>
-          </div>
-        </form>
-      </section>
-    </div>
+          ))}
+          {error && <p className="error" role="alert">{error}</p>}
+          <p className="muted">Se non lo trovi, puoi registrare la differenza: corregge il saldo ma non conta in entrate, uscite e budget.</p>
+          <button className="primary full-width" disabled={busy} onClick={() => void align()}>
+            {busy ? 'Salvataggio…' : `Registra ${report.difference > 0 ? '+' : '−'}${show(Math.abs(report.difference))}`}
+          </button>
+        </>
+      )}
+    </Dialog>
   )
 }

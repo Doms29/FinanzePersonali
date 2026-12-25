@@ -1,8 +1,6 @@
 package it.domss.finanzepersonali
 
 import android.content.Context
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
 import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
@@ -12,10 +10,10 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.Base64
 import java.util.concurrent.TimeUnit
-import java.time.YearMonth
+import java.io.IOException
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -30,43 +28,44 @@ data class FinanceData(
     val goals: List<JsonObject> = emptyList(),
     val categories: List<JsonObject> = emptyList(),
     val budgets: List<JsonObject> = emptyList(),
+    /** Debiti e crediti con le persone. */
+    val debts: List<JsonObject> = emptyList(),
+    /** Movimenti eliminati negli ultimi 30 giorni. */
+    val trash: List<JsonObject> = emptyList(),
+    /** Quando manca la rete: ora (millisecondi) dell'ultima copia salvata. */
+    val offlineSince: Long? = null,
 )
+
+/** Il server ha risposto con un errore (a differenza di IOException: la rete c'era). */
+internal class ServerException(message: String, val code: Int) : IllegalStateException(message)
 
 private val REFRESH_LOCK = Mutex()
 
-class SupabaseRepository(context: Context) {
+class SupabaseRepository(context: Context, baseUrl: String = BuildConfig.SUPABASE_URL) {
     private val appContext = context.applicationContext
     private val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
     private val gson = Gson()
     private val prefs = appContext.getSharedPreferences("secure_session", Context.MODE_PRIVATE)
     private val mediaType = "application/json; charset=utf-8".toMediaType()
-    private val base = BuildConfig.SUPABASE_URL.trimEnd('/')
+    private val base = baseUrl.trimEnd('/')
     @Volatile private var currentSession: CloudSession? = null
+    private val offline = OfflineStore(appContext)
 
     fun restoreSession(): CloudSession? = runCatching {
         val encoded = prefs.getString("blob", null) ?: return null
         val iv = Base64.getDecoder().decode(prefs.getString("iv", ""))
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
+        cipher.init(Cipher.DECRYPT_MODE, Vault.key(), GCMParameterSpec(128, iv))
         gson.fromJson(cipher.doFinal(Base64.getDecoder().decode(encoded)).decodeToString(), CloudSession::class.java)
     }.getOrNull()?.also { currentSession = it }
 
-    private fun saveSession(session: CloudSession) {
+    internal fun saveSession(session: CloudSession) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key())
+        cipher.init(Cipher.ENCRYPT_MODE, Vault.key())
         val encrypted = cipher.doFinal(gson.toJson(session).toByteArray())
         prefs.edit().putString("blob", Base64.getEncoder().encodeToString(encrypted))
             .putString("iv", Base64.getEncoder().encodeToString(cipher.iv)).apply()
         currentSession = session
-    }
-
-    private fun key(): SecretKey {
-        val store = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey("finanze_session", null) as? SecretKey)?.let { return it }
-        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-        generator.init(KeyGenParameterSpec.Builder("finanze_session", KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setRandomizedEncryptionRequired(true).build())
-        return generator.generateKey()
     }
 
     private suspend fun call(path: String, method: String = "GET", token: String? = null, body: JsonObject? = null, extraHeaders: Map<String, String> = emptyMap()): String = withContext(Dispatchers.IO) {
@@ -79,7 +78,7 @@ class SupabaseRepository(context: Context) {
             val text = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 val message = runCatching { gson.fromJson(text, JsonObject::class.java).get("message")?.asString }.getOrNull()
-                error(message ?: "Errore di sincronizzazione (${response.code}).")
+                throw ServerException(message ?: "Errore di sincronizzazione (${response.code}).", response.code)
             }
             text
         }
@@ -125,10 +124,70 @@ class SupabaseRepository(context: Context) {
         if (latest != null) runCatching { call("/auth/v1/logout", "POST", token = latest.accessToken) }
         prefs.edit().clear().apply()
         PaymentInbox(appContext).clear()
+        offline.clear()
         currentSession = null
     }
 
+    /** Dati aggiornati dal server. Senza rete usa l'ultima copia salvata sul telefono, se c'è. */
     suspend fun load(session: CloudSession): FinanceData {
+        try {
+            syncPending(session)
+            val fresh = download(session)
+            withContext(Dispatchers.IO) { offline.saveSnapshot(session.userId, fresh) }
+            return withPending(fresh, offline.pending(session.userId))
+        } catch (e: IOException) {
+            val saved = withContext(Dispatchers.IO) { offline.snapshot(session.userId) } ?: throw IOException("Connessione assente. Riprova quando torna internet.", e)
+            return withPending(saved.data.copy(offlineSince = saved.savedAt), offline.pending(session.userId))
+        }
+    }
+
+    /** Copia sul telefono, per mostrare subito qualcosa mentre arrivano i dati. */
+    internal suspend fun cached(session: CloudSession): FinanceData? = withContext(Dispatchers.IO) { offline.snapshot(session.userId)?.data?.let { withPending(it, offline.pending(session.userId)) } }
+
+    /** Invia i movimenti registrati senza rete. Uno rifiutato dal server resta in coda con il motivo. */
+    internal suspend fun syncPending(session: CloudSession) {
+        for (tx in offline.pending(session.userId)) {
+            try { sendMovement(session, tx); offline.remove(tx.s("id")) }
+            catch (e: ServerException) {
+                if (e.code !in 400..499 || e.code in listOf(401, 408, 429)) throw e
+                offline.edit(tx.s("id")) { it.addProperty(PENDING_ERROR_FIELD, e.message) }
+            }
+        }
+    }
+
+    private suspend fun sendMovement(session: CloudSession, tx: JsonObject) {
+        call("/rest/v1/transactions?on_conflict=id", "POST", validSession(session).accessToken, forServer(tx), mapOf("Prefer" to "resolution=ignore-duplicates,return=minimal"))
+    }
+
+    /** Salva un movimento nuovo. Restituisce false se manca la rete: resta sul telefono e parte appena torna. */
+    internal suspend fun addMovement(session: CloudSession, values: JsonObject): Boolean {
+        val tx = newMovement(values, session.userId)
+        return try { sendMovement(session, tx); true }
+        catch (e: IOException) { withContext(Dispatchers.IO) { offline.put(tx) }; SyncPendingWorker.schedule(appContext); false }
+    }
+
+    internal suspend fun changeMovement(session: CloudSession, id: String, values: JsonObject) {
+        val waiting = withContext(Dispatchers.IO) { offline.edit(id) { row -> values.entrySet().forEach { (key, value) -> row.add(key, value) }; row.remove(PENDING_ERROR_FIELD) } }
+        if (waiting) SyncPendingWorker.schedule(appContext) else update(session, "transactions", id, values)
+    }
+
+    internal suspend fun removeMovement(session: CloudSession, id: String) {
+        if (!withContext(Dispatchers.IO) { offline.remove(id) }) delete(session, "transactions", id)
+    }
+
+    internal suspend fun restoreFromTrash(session: CloudSession, id: String) {
+        call("/rest/v1/rpc/restore_transaction", "POST", validSession(session).accessToken, json("p_id" to id))
+    }
+
+    /** Movimenti nel cestino da più di 30 giorni: via anche la foto dello scontrino. */
+    private suspend fun purgeTrash(session: CloudSession, rows: List<JsonObject>) = rows.forEach { row ->
+        runCatching {
+            row.getAsJsonObject("payload")?.s("receipt_path")?.takeIf { it.isNotEmpty() }?.let { path -> runCatching { deleteReceipt(session, path) } }
+            delete(session, "deleted_transactions", row.s("id"))
+        }
+    }
+
+    private suspend fun download(session: CloudSession): FinanceData {
         val token = validSession(session).accessToken
         suspend fun table(name: String, query: String) = gson.fromJson(call("/rest/v1/$name?$query", token = token), JsonArray::class.java).map { it.asJsonObject }
         val accounts = table("accounts", "select=*&order=created_at.asc")
@@ -144,7 +203,13 @@ class SupabaseRepository(context: Context) {
             if (page.size < 1000) break
             offset += page.size
         }
-        return FinanceData(accounts, transactions, recurring, goals, categories, budgets)
+        // Tabelle della 3.0: se il database non è ancora aggiornato l'app funziona lo stesso.
+        suspend fun optional(name: String, query: String) = try { table(name, query) } catch (e: ServerException) { if (e.code == 404) emptyList() else throw e }
+        val debts = optional("person_debts", "select=*&order=created_at.desc")
+        val limit = Instant.now().minus(TRASH_DAYS, ChronoUnit.DAYS)
+        val (trash, expired) = optional("deleted_transactions", "select=*&order=deleted_at.desc&limit=500").partition { row -> runCatching { java.time.OffsetDateTime.parse(row.s("deleted_at")).toInstant() > limit }.getOrDefault(true) }
+        purgeTrash(session, expired)
+        return FinanceData(accounts, transactions, recurring, goals, categories, budgets, debts, trash)
     }
 
     /**
@@ -163,6 +228,12 @@ class SupabaseRepository(context: Context) {
         val token = validSession(session).accessToken
         val payload = values.deepCopy().apply { addProperty("user_id", session.userId) }
         call("/rest/v1/$table", "POST", token, payload, mapOf("Prefer" to "return=minimal"))
+    }
+
+    /** Inserisce e restituisce la riga creata (serve il suo id). */
+    internal suspend fun insertReturning(session: CloudSession, table: String, values: JsonObject): JsonObject {
+        val payload = values.deepCopy().apply { addProperty("user_id", session.userId) }
+        return gson.fromJson(call("/rest/v1/$table", "POST", validSession(session).accessToken, payload, mapOf("Prefer" to "return=representation")), JsonArray::class.java).first().asJsonObject
     }
 
     /** Pagamento confermato da una notifica: se è già stato salvato (stesso external_id) non crea un doppione. */

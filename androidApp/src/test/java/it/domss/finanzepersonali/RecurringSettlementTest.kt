@@ -29,10 +29,8 @@ class RecurringSettlementTest {
     }
 
     @Test fun labelsAreClear() {
-        assertEquals("Nuova ricorrenza", entryTitle("Ricorrenze", true))
-        assertEquals("Modifica conto", entryTitle("Conti", false))
         assertEquals("Uscite", categoryKindLabel("expense"))
-        assertEquals("Ogni 1 mese", recurringIntervalLabel("monthly", "1"))
+        assertEquals("Ogni mese", recurringIntervalLabel("monthly", "1"))
         assertEquals("↔ 5,00 €", signedAmount("transfer", "5,00 €"))
     }
 }

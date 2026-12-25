@@ -29,15 +29,15 @@ Stato del progetto configurato: `0001_initial_schema.sql` è già stata eseguita
 **Sito (`src/`)**
 - `App.tsx`: accesso, intestazione, navigazione e finestre comuni.
 - `state/useFinanceApp.tsx`: coordinatore che unisce le aree e le condivide con le pagine tramite `state/FinanceContext.tsx` (`useFinance()`). Ogni area ha il suo file in `state/`: `useMessages` (avvisi/errori), `usePreferences` (valuta, colore, cambio), `useAuth` (accesso, passkey), `useFinanceData` (caricamento dati e conversioni), `useSummaries` (riepiloghi, grafici, report, calendario, filtri), `useTransactionActions`, `useAccountActions`, `useRecurringActions`, `useGoalActions`, `useCategoryActions`, `useImportActions`.
-- `pages/*Page.tsx`: una pagina per scheda (Panoramica, Movimenti, Conti, Ricorrenze, Obiettivi, Report, Categorie, Scadenze, Importa, Impostazioni).
+- `pages/*Page.tsx`: una pagina per scheda. Il menu ha quattro sezioni (`SECTIONS` in `state/useFinanceApp.tsx`): Home, Movimenti, Piano (In arrivo, Budget, Obiettivi, Persone, Calendario) e Analisi (Riepilogo, Categorie); Conti, Importa e Impostazioni si aprono da lì.
 - `components/`, `BudgetBars.tsx`, `TrendCharts.tsx`, `StatementImport.tsx`, `InstallCard.tsx`: componenti riutilizzati.
 - `lib/`: calcoli senza interfaccia (con test in `tests/`), `types.ts`: tipi dei dati, `lib/format.ts`: formati e valori iniziali dei moduli.
 - Formattazione: `npm run format` (Prettier).
 
 **App Android (`androidApp/src/main/java/it/domss/finanzepersonali/`)**
-- `MainActivity.kt`: avvio, sessione, blocco biometrico e navigazione; `Dashboard.kt`, `Lists.kt`, `ReportScreen.kt`, `BudgetUi.kt`, `Dialogs.kt`, `AuthScreens.kt`, `SettingsCards.kt`, `AppUpdates.kt`: schermate e componenti; `Theme.kt`, `Formatting.kt`: colori e formati.
-- Logica pura con test: `RecurringDates.kt`, `Budgets.kt`, `Trends.kt`, `NotificationChecks.kt`, `Backup.kt`; dati: `SupabaseRepository.kt`.
-- `SpendingWidget.kt`: widget "Puoi spendere" per la Home (layout `res/layout/widget_spending.xml`). Mostra l'ultimo valore calcolato dall'app e si aggiorna in background ogni 3 ore con la sessione salvata; all'uscita dall'account si svuota.
+- `MainActivity.kt`: avvio, blocco biometrico, barra di vetro e finestre; `AppModel.kt`: stato, navigazione (`Page`) e azioni condivise. Schermate: `HomeScreen.kt`, `Lists.kt` (movimenti), `PlanScreen.kt`, `AnalysisScreen.kt`, `SettingsScreen.kt`, `Tools.kt` (allinea/trova la differenza, permettere, cestino, organizza), `EntryFlow.kt` (inserimento guidato), `Dialogs.kt`. Componenti comuni in `Components.kt`, colori in `Theme.kt`.
+- Logica pura con test: `CategoryTree.kt`, `EntryHelpers.kt`, `MoneyTools.kt`, `EntryDraft.kt`, `RecurringDates.kt`, `Budgets.kt`, `Trends.kt`, `NotificationChecks.kt`, `Backup.kt`; dati: `SupabaseRepository.kt`.
+- `Widgets.kt`: i sei widget (Glance). Mostrano l'ultimo stato pubblicato dall'app (`WidgetState`) e si aggiornano ogni 3 ore. `SpendingWidgetProvider` mantiene il vecchio nome perché il widget già presente sul telefono continui a funzionare.
 
 ## Piattaforme (strada A)
 - **Telefono Android:** app nativa Kotlin/Compose (`androidApp/`), pubblicata come APK firmato a ogni modifica.
@@ -63,15 +63,27 @@ Stato del progetto configurato: `0001_initial_schema.sql` è già stata eseguita
 - `PaymentInbox.kt`: servizio di lettura (scarta le app diverse da `com.revolut.revolut`), registro sul telefono, notifica con i pulsanti e salvataggio. `PaymentUi.kt`: elenco "Da confermare" e attivazione.
 - Il testo e il saldo non vengono salvati; al server arrivano solo i movimenti confermati, con `external_id` = `revolut-notif:<id>` (indice unico: nessun doppione). Uscendo dall'account il registro si cancella.
 - L'importazione dell'estratto conto sul sito segnala "forse già presente" le righe già registrate a mano o dalle notifiche (`findRecorded`).
-- Dalla 2.0 le versioni sono `2.0.N`: N resta il `versionCode` e deve sempre crescere, perché l'aggiornamento dentro l'app confronta quello.
+- Dalla 3.0 le versioni sono `3.0.N` (prima `2.0.N`): N resta il `versionCode` e deve sempre crescere, perché l'aggiornamento dentro l'app confronta quello.
+
+## Versione 3.0
+- Migrazione `20261225190000_version_3.sql`: va eseguita **prima** di pubblicare sito e app. È solo additiva: le versioni vecchie continuano a funzionare. Senza la migrazione sito e app nuovi si aprono lo stesso, ma non salvano categorie con sottocategorie, persone e cestino.
+- **Categorie:** due livelli (`categories.parent_id`, controllato da un trigger). I nomi restano unici per utente. Rinominare una categoria aggiorna anche il testo in movimenti, parti e ricorrenze. Budget e filtri di una principale comprendono le sottocategorie. Le categorie proposte e le parole chiave sono in `shared/category-catalog.json`, usato sia dal sito sia dall'app; nessuno le riceve senza confermare "Organizza in automatico".
+- **Inserimento guidato:** `EntryWizard.tsx` e `EntryFlow.kt`. Il conto non va mai preselezionato: era la causa delle spese finite sul conto sbagliato.
+- **Trova la differenza** (`findDifference`): guarda solo i movimenti dopo l'ultimo allineamento.
+- **Senza rete (solo Android):** `OfflineStore.kt` tiene una copia cifrata dei dati e la coda dei movimenti nuovi. L'identificativo lo decide il telefono, quindi rinviare lo stesso movimento non crea doppioni.
+- **Cestino:** lo riempie il trigger `transactions_keep_deleted`; si recupera con `restore_transaction()`. Dopo 30 giorni sito e app cancellano righe e foto; un job notturno pulisce quelle oltre i 40.
+- **Persone:** tabella `person_debts`; i movimenti che restituiscono soldi hanno `person_debt_id`. Non cambiano i saldi.
+- **Spese a fette:** `recurring_rules.spread_monthly`; la quota maturata si toglie da "Puoi spendere" (`setAside`).
+- **Colori del sito:** in `style.css` ogni colore è una variabile chiamata come il suo valore scuro (`--c-121d2e`); tema chiaro e nero OLED ridefiniscono solo quelle.
+- Le schermate Android si disegnano nei test (`ScreensTest.kt`, `WidgetsScreenTest.kt`): le immagini finiscono in `androidApp/build/schermate`.
 
 ## Foto degli scontrini
 - Migrazione `20261211090000_receipt_photos.sql`: colonna `transactions.receipt_path` e bucket Storage privato `receipts` (5 MB, solo immagini). Ogni utente legge e scrive solo nella cartella `<user_id>/`.
 - Sito (`src/lib/receipts.ts`) e Android (`Receipts.kt`) riducono la foto a 1600 px in JPEG prima di caricarla (senza dati EXIF/GPS); la foto si vede con un link firmato di 2 minuti (sito) o scaricandola con la sessione (Android).
-- La foto sostituita o rimossa viene cancellata dopo il salvataggio; quella di un movimento eliminato solo quando scade "Annulla". Se l'app si chiude prima, il file resta nel bucket (orfano, innocuo).
+- La foto sostituita o rimossa viene cancellata dopo il salvataggio; quella di un movimento eliminato quando esce dal cestino, dopo 30 giorni.
 
 ## Changelog dell'app Android
-- Altro → Aggiornamenti app → **Changelog** mostra le note delle release GitHub `android-vX.Y.Z` (`Changelog.kt`, letto dall'API pubblica di GitHub).
+- Impostazioni → Aggiornamenti → **Changelog** mostra le note delle release GitHub `android-vX.Y.Z` (`Changelog.kt`, letto dall'API pubblica di GitHub).
 - **A ogni modifica dell'app scrivere le novità in `androidApp/release-notes.md`** (elenco "- ..." in italiano semplice): il workflow di pubblicazione le usa come note della nuova versione. Se il file non è cambiato dall'ultima release, la nota è "Correzioni e piccoli miglioramenti".
 - Le note di una release già uscita si correggono con `gh release edit android-vX.Y.Z --notes-file ...`.
 

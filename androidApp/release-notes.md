@@ -1,4 +1,9 @@
-- Pagamenti Revolut: l'app può leggere le notifiche di Revolut e chiederti se aggiungere il movimento con un tocco. Si attiva da Altro → Pagamenti Revolut e non aggiunge mai nulla senza la tua conferma.
-- Nuovo elenco Da confermare, per approvare più pagamenti insieme.
-- Riconosce stipendio e abbonamenti già previsti tra le Ricorrenze, e avvisa se un pagamento sembra già presente.
-- Propone la categoria usata l'ultima volta per lo stesso negozio.
+- Finanze Personali 3.0: app tutta nuova. In basso trovi Home, Movimenti, Piano e Analisi; la pagina "Altro" non c'è più e le impostazioni sono sotto l'ingranaggio.
+- Tocca + e registri in quattro domande: quanto, con cosa hai pagato, per cosa, tutto giusto? Il conto non è mai già scelto. Puoi anche scrivere una riga, come "12 pizza contanti", o toccare una spesa frequente.
+- Categorie con sottocategorie, colori e icone. "Organizza in automatico" ti propone le categorie e ordina i movimenti già registrati, solo dopo il tuo ok.
+- Trova la differenza: tocca un conto, scrivi quanto hai davvero e l'app cerca il movimento sbagliato.
+- Sei widget: Spesa rapida, Da confermare, Puoi spendere, Contanti, Budget e In arrivo. C'è anche il tasto "Nuova spesa" nella tendina.
+- Aspetto: tema chiaro, nero OLED, colori del telefono e importi nascosti.
+- Funziona anche senza internet: i movimenti restano sul telefono e partono appena torna la rete.
+- Nuovi: quanto al giorno, "Me lo posso permettere?", prelievo in un tocco, rate che mancano, spese annuali messe da parte ogni mese, soldi con le persone, avviso se un pagamento costa più del solito, riepilogo del mese e cestino di 30 giorni.
+- Trascina un movimento verso destra per ripeterlo, verso sinistra per eliminarlo.

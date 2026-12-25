@@ -1,17 +1,5 @@
 package it.domss.finanzepersonali
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.google.gson.JsonObject
 import java.time.LocalDate
 import kotlin.math.abs
@@ -67,37 +55,5 @@ internal fun adjustmentPayload(data: FinanceData, accountId: String, actual: Dou
         "account_id" to accountId, "description" to ADJUSTMENT_DESCRIPTION, "amount" to abs(difference),
         "type" to if (difference > 0) "income" else "expense", "currency" to account.s("currency", "EUR"),
         "occurred_on" to today.toString(), "is_adjustment" to true,
-    )
-}
-
-/** Finestra "Allinea saldo": si scrive il saldo reale e si vede la differenza prima di confermare. */
-@Composable
-internal fun AlignBalanceDialog(data: FinanceData, account: JsonObject, busy: Boolean, error: String, onDismiss: () -> Unit, onSave: (Double) -> Unit) {
-    val currency = account.s("currency", "EUR")
-    val balance = accountBalance(data, account)
-    var text by remember(account.s("id")) { mutableStateOf("") }
-    val actual = parseBalance(text)
-    val difference = actual?.let { balanceDifference(balance, it) }
-    AlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() }, containerColor = Panel,
-        title = { Text("Allinea saldo · ${account.s("name")}", fontWeight = FontWeight.Bold) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Per l’app hai ${money(balance, currency)}. Scrivi quanto hai davvero: la differenza viene registrata come rettifica e non conta in entrate, uscite e budget.", color = Muted, fontSize = 13.sp)
-                OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("Saldo reale di oggi ($currency)") }, placeholder = { Text("Es. 1.240,50") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text), isError = text.isNotBlank() && actual == null, singleLine = true)
-                Text(when {
-                    text.isNotBlank() && actual == null -> "Scrivi un importo, per esempio 1.240,50."
-                    difference == null -> "Differenza: —"
-                    difference == 0.0 -> "Il saldo è già corretto."
-                    else -> "Differenza: ${if (difference > 0) "+" else "−"}${money(abs(difference), currency)}"
-                }, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                upcomingRules(data.recurring, account.s("id")).forEach { rule ->
-                    Text("In arrivo: ${rule.s("description")}, ${money(rule.d("amount"), currency)}, il ${formatDate(rule.s("next_due"))}. Se è già nel saldo che scrivi, poi vai in Altro → Ricorrenze e tocca “${settleLabel(rule.s("type"))}” → “Sì, è già nel mio saldo”: così non verrà contato due volte.", color = Color(0xFFFFD08A), fontSize = 13.sp)
-                }
-                if (error.isNotBlank()) Text(error, color = Color(0xFFFF8288), fontSize = 13.sp)
-            }
-        },
-        confirmButton = { TextButton(onClick = { actual?.let(onSave) }, enabled = !busy && difference != null && difference != 0.0) { Text(if (busy) "Salvataggio…" else "Allinea") } },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Annulla", color = Muted) } },
     )
 }

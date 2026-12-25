@@ -1,5 +1,15 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="widget_spending_label">Puoi spendere</string>
-    <string name="widget_spending_description">Quanto puoi spendere fino alla prossima entrata prevista.</string>
+    <string name="widget_spending_description">Quanto puoi spendere fino alla prossima entrata, anche al giorno, con il tasto per una nuova spesa.</string>
+    <string name="widget_quick_label">Spesa rapida</string>
+    <string name="widget_quick_description">Registra le spese che ripeti con un tocco.</string>
+    <string name="widget_payments_label">Da confermare</string>
+    <string name="widget_payments_description">Approva i pagamenti Revolut senza aprire l’app.</string>
+    <string name="widget_cash_label">Contanti</string>
+    <string name="widget_cash_description">Controlla se i contanti tornano.</string>
+    <string name="widget_budget_label">Budget</string>
+    <string name="widget_budget_description">Quanto resta di un budget questo mese.</string>
+    <string name="widget_due_label">In arrivo</string>
+    <string name="widget_due_description">Le prossime entrate e uscite.</string>
+    <string name="tile_new_expense">Nuova spesa</string>
 </resources>

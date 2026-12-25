@@ -1,316 +1,180 @@
-import { ArrowDownLeft, ArrowUpRight, Plus, Wallet, WalletCards } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { Banknote, ChartColumn, Plus, Sparkles, WalletCards, X } from 'lucide-react'
+import { AffordDialog } from '../components/AffordDialog'
+import { AlignBalance } from '../components/AlignBalanceDialog'
 import { BudgetBars } from '../BudgetBars'
+import { CategoryTile } from '../components/CategoryIcon'
 import { TransactionList } from '../components/TransactionList'
+import { calculateAccountBalance } from '../lib/accountBalance'
 import { dateLabel, euro, monthNow, today } from '../lib/format'
+import { perDay } from '../lib/moneyTools'
+import { previousMonth } from '../lib/trends'
 import { useFinance } from '../state/FinanceContext'
+import { useState } from 'react'
+
+const monthName = (month: string) => new Date(month + '-15T12:00:00').toLocaleDateString('it-IT', { month: 'long' })
 
 export function OverviewPage() {
-  const {
-    setTab,
-    displayCurrency,
-    currencyRate,
-    dashboardMonth,
-    setDashboardMonth,
-    accounts,
-    transactions,
-    recurring,
-    categories,
-    busy,
-    budgets,
-    formatAmount,
-    accountCurrency,
-    hasUnavailableFx,
-    stats,
-    forecast,
-    spendingAllowance,
-    dashboardBudgets,
-    dashboardCategories,
-    newTransaction,
-    editTransaction,
-    deleteTransaction,
-    generateDue,
-  } = useFinance()
+  const app = useFinance()
+  const { setTab, displayCurrency, accounts, transactions, recurring, categories, hasUnavailableFx, stats, forecast, spendingAllowance: allowance, currentBudgets, formatAmount, accountCurrency } = app
+  const [affording, setAffording] = useState(false)
+  const show = (n: number) => euro(n, displayCurrency)
+  const balanceOf = (a: (typeof accounts)[number]) => calculateAccountBalance(a.id, a.opening_balance, transactions, today())
+  const cash = app.cashAccount
+  const loose = transactions.filter(t => t.type !== 'transfer' && !t.is_adjustment && !t.category_id && !t.category).length
+  const last = previousMonth(monthNow())
+  const recap = Number(today().slice(8)) <= 7 && !app.dismissed.includes('recap_' + last) ? app.monthRecap(last, show) : null
+  const due = recurring.filter(r => r.active).slice(0, 4)
   return (
     <>
-      <>
-        <section className="welcome">
-          <div>
-            <p className="eyebrow">PANORAMICA</p>
-            <h1>Ciao.</h1>
-            <p className="muted">Ecco la situazione dei tuoi movimenti.</p>
-          </div>
-          <span className="cloud-status">Dati sincronizzati</span>
-        </section>
-        <div className="dashboard-month">
-          <label>Mese di riferimento</label>
-          <input type="month" value={dashboardMonth} onChange={e => setDashboardMonth(e.target.value || monthNow())} />
+      <section className="home-top">
+        <div className={`spending-allowance hero ${allowance && allowance.amount < 0 ? 'is-negative' : ''}`}>
+          {allowance ? (
+            <>
+              <span>Puoi spendere fino al {dateLabel(allowance.nextIncomeDate)}</span>
+              <strong>{show(allowance.amount)}</strong>
+              {allowance.amount > 0 && <b>{show(perDay(allowance.amount, today(), allowance.nextIncomeDate))} al giorno</b>}
+              <small>
+                {allowance.reservedExpenses + allowance.setAside > 0 && `Già tolti ${show(allowance.reservedExpenses + allowance.setAside)} di spese previste. `}
+                Sui conti hai {show(stats.balance)}.
+              </small>
+              <button className="secondary" onClick={() => setAffording(true)}>
+                Me lo posso permettere?
+              </button>
+            </>
+          ) : (
+            <>
+              <span>Sui tuoi conti</span>
+              <strong>{hasUnavailableFx ? '—' : show(stats.balance)}</strong>
+              <small>{hasUnavailableFx ? 'Manca il cambio online per sommare euro e dollari.' : 'Aggiungi lo stipendio per sapere quanto puoi spendere fino al prossimo.'}</small>
+              {!hasUnavailableFx && (
+                <button className="secondary" onClick={() => setTab('recurring')}>
+                  Aggiungi lo stipendio
+                </button>
+              )}
+            </>
+          )}
         </div>
-        <section className="stats">
-          <article className="stat balance">
-            <div className="stat-head">
-              <span>Saldo totale di oggi</span>
-              <Wallet size={19} />
-            </div>
-            <strong>{hasUnavailableFx ? '—' : euro(stats.balance, displayCurrency)}</strong>
-            <small>
-              {hasUnavailableFx
-                ? 'Riepilogo sospeso: manca il cambio di riferimento.'
-                : `Saldo iniziale e movimenti fino a oggi · cambio ${currencyRate?.date ?? 'non disponibile'}`}
-            </small>
-          </article>
-          <article className="stat">
-            <div className="stat-head">
-              <span>Entrate del mese</span>
-              <ArrowDownLeft className="green" />
-            </div>
-            <strong>{hasUnavailableFx ? '—' : euro(stats.income, displayCurrency)}</strong>
-            <small>Movimenti registrati · {dashboardMonth}</small>
-          </article>
-          <article className="stat">
-            <div className="stat-head">
-              <span>Uscite del mese</span>
-              <ArrowUpRight className="red" />
-            </div>
-            <strong>{hasUnavailableFx ? '—' : euro(stats.expense, displayCurrency)}</strong>
-            <small>Movimenti registrati · {dashboardMonth}</small>
-          </article>
-        </section>
-        {dashboardMonth === monthNow() && forecast && (
-          <section className="panel forecast-panel" aria-labelledby="forecast-title">
-            {spendingAllowance && (
-              <div className={`spending-allowance ${spendingAllowance.amount < 0 ? 'is-negative' : ''}`}>
-                <div>
-                  <p className="eyebrow">PER LE SPESE QUOTIDIANE</p>
-                  <h2>Puoi spendere</h2>
-                  <p>
-                    Fino alla prossima entrata prevista: {spendingAllowance.nextIncomeDescription || 'entrata'}, il{' '}
-                    {dateLabel(spendingAllowance.nextIncomeDate)}.
-                  </p>
-                </div>
-                <strong>
-                  {spendingAllowance.amount < 0
-                    ? `−${euro(Math.abs(spendingAllowance.amount), displayCurrency)}`
-                    : euro(spendingAllowance.amount, displayCurrency)}
-                </strong>
-                <small>
-                  {spendingAllowance.amount < 0
-                    ? 'Le scadenze previste superano il saldo di oggi.'
-                    : 'Dopo aver messo da parte le uscite previste fino a quella data.'}
-                </small>
-              </div>
+        <div className="home-accounts">
+          {accounts.map(a => (
+            <button className="panel account-tile" key={a.id} onClick={() => app.setAligningAccount(a)} title="Controlla il saldo">
+              <span>{a.name}</span>
+              <strong>{euro(balanceOf(a), a.currency)}</strong>
+            </button>
+          ))}
+          <div className="chips">
+            {app.withdraw && (
+              <button className="chip" onClick={app.withdraw}>
+                <Banknote size={15} /> Prelievo
+              </button>
             )}
-            <div className="forecast-heading">
-              <div>
-                <p className="eyebrow">STIMA DI FINE MESE</p>
-                <h2 id="forecast-title">Saldo previsto a fine mese</h2>
-                <p className="muted">Dopo le ricorrenze e i movimenti futuri registrati.</p>
+            <button className="chip" onClick={() => setTab('accounts')}>
+              <WalletCards size={15} /> {accounts.length ? 'Gestisci i conti' : 'Aggiungi un conto'}
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {cash && app.cashCheckDue && (
+        <Tip icon={<Banknote size={20} />} title={`Hai ancora ${euro(balanceOf(cash), cash.currency)} in contanti?`}>
+          <button className="primary" onClick={app.markCashChecked}>
+            Sì
+          </button>
+          <button className="secondary" onClick={() => app.setAligningAccount(cash)}>
+            No
+          </button>
+        </Tip>
+      )}
+      {loose >= 3 && !app.dismissed.includes('organize') && (
+        <Tip icon={<Sparkles size={20} />} title={`${loose} movimenti senza categoria`} text="Ti propongo categorie e sottocategorie: decidi tu." onClose={() => app.dismiss('organize')}>
+          <button className="secondary" onClick={() => setTab('categories')}>
+            Guarda
+          </button>
+        </Tip>
+      )}
+      {recap && (
+        <Tip icon={<ChartColumn size={20} />} title={`Com’è andato ${monthName(last)}`} text={recap} onClose={() => app.dismiss('recap_' + last)}>
+          <button className="secondary" onClick={() => { app.setReportMonth(last); setTab('reports') }}>
+            Apri
+          </button>
+        </Tip>
+      )}
+
+      <section className="home-columns">
+        <div className="panel">
+          <Head title="In arrivo" action="Vedi tutto" onAction={() => setTab('recurring')} />
+          {due.map(r => (
+            <div className="compact-row" key={r.id}>
+              <CategoryTile category={categories.find(c => c.name.toLowerCase() === r.category?.toLowerCase())} categories={categories} />
+              <div className="grow">
+                <b>{r.description}</b>
+                <small>{dateLabel(r.next_due)}</small>
               </div>
-              <strong className={forecast.endingBalance < 0 ? 'red' : 'green'}>
-                {euro(forecast.endingBalance, displayCurrency)}
+              <strong className={r.type === 'income' ? 'green' : 'neutral'}>
+                {r.type === 'income' ? '+' : r.type === 'expense' ? '−' : ''}
+                {formatAmount(Number(r.amount), accountCurrency(r.account_id, r.currency))}
               </strong>
             </div>
-            <div className="forecast-summary">
-              <span>
-                Saldo totale di oggi <b>{euro(forecast.currentBalance, displayCurrency)}</b>
-              </span>
-              <span>
-                Entrate previste <b className="green">+{euro(forecast.projectedIncome, displayCurrency)}</b>
-              </span>
-              <span>
-                Uscite previste <b className="red">−{euro(forecast.projectedExpense, displayCurrency)}</b>
-              </span>
-              <span>
-                Variazione{' '}
-                <b className={forecast.monthlyNet < 0 ? 'red' : 'green'}>
-                  {forecast.monthlyNet < 0 ? '−' : '+'}
-                  {euro(Math.abs(forecast.monthlyNet), displayCurrency)}
-                </b>
-              </span>
-            </div>
-            {forecast.points.length > 0 ? (
-              <>
-                <h3 className="forecast-subtitle">Come cambia il saldo alle prossime scadenze</h3>
-                <div className="forecast-list">
-                  {forecast.points.map(point => (
-                    <div className="forecast-row" key={point.date}>
-                      <div>
-                        <b>{dateLabel(point.date)}</b>
-                        <small>
-                          {point.items
-                            .map(
-                              item =>
-                                `${item.description} ${item.type === 'income' ? '+' : '−'}${euro(item.amount, displayCurrency)}`,
-                            )
-                            .join(' · ')}
-                        </small>
-                      </div>
-                      <strong className={point.balance < 0 ? 'red' : 'neutral'}>
-                        {euro(point.balance, displayCurrency)}
-                      </strong>
-                    </div>
-                  ))}
-                </div>
-              </>
-            ) : (
-              <div className="empty small-empty">Nessuna scadenza futura per questo mese.</div>
-            )}
-            <p className="forecast-note">
-              La previsione considera solo le ricorrenze e i movimenti già registrati. Le spese quotidiane o non
-              inserite non sono incluse.
+          ))}
+          {due.length === 0 && <div className="empty small-empty">Aggiungi stipendio, rate e abbonamenti: si registrano da soli.</div>}
+          {forecast && forecast.points.length > 0 && (
+            <p className="muted">
+              A fine mese avrai circa <b>{show(forecast.endingBalance)}</b>, senza contare le spese di ogni giorno.
             </p>
-          </section>
+          )}
+        </div>
+        {currentBudgets.length > 0 && (
+          <div className="panel">
+            <Head title="Budget del mese" action="Vedi tutto" onAction={() => setTab('budgets')} />
+            <BudgetBars rows={currentBudgets.slice(0, 4)} />
+          </div>
         )}
-        {budgets.length > 0 && (
-          <section className="panel budget-panel" aria-labelledby="budget-title">
-            <div className="panel-head">
-              <div>
-                <p className="eyebrow">CONTROLLO SPESE · {dashboardMonth}</p>
-                <h2 id="budget-title">Budget del mese</h2>
-              </div>
-              <button className="text-button" onClick={() => setTab('categories')}>
-                Gestisci
+        <div className="panel wide">
+          <Head title="Ultimi movimenti" action="Vedi tutti" onAction={() => setTab('transactions')} />
+          {transactions.length ? (
+            <TransactionList rows={transactions.filter(t => t.occurred_on <= today()).slice(0, 6)} accounts={accounts} categories={categories} onEdit={app.editTransaction} onDelete={app.deleteTransaction} formatAmount={formatAmount} />
+          ) : (
+            <div className="empty">
+              <button className="primary" onClick={() => app.newEntry()}>
+                <Plus size={17} /> Registra il primo
               </button>
             </div>
-            <BudgetBars rows={dashboardBudgets} />
-          </section>
-        )}
-        <section className="split-section">
-          <div className="panel">
-            <div className="panel-head">
-              <div>
-                <p className="eyebrow">PATRIMONIO</p>
-                <h2>Conti</h2>
-              </div>
-              <button className="text-button" onClick={() => setTab('accounts')}>
-                Tutti i conti
-              </button>
-            </div>
-            {accounts.length === 0 ? (
-              <div className="empty small-empty">Nessun conto. Importa il vecchio database o creane uno.</div>
-            ) : (
-              accounts.map(a => (
-                <div className="account-row" key={a.id}>
-                  <div className="account-icon">
-                    <WalletCards size={18} />
-                  </div>
-                  <div className="grow">
-                    <b>{a.name}</b>
-                    <small>Saldo iniziale {euro(Number(a.opening_balance), a.currency)}</small>
-                  </div>
-                  <strong>
-                    {formatAmount(
-                      Number(a.opening_balance) +
-                        transactions
-                          .filter(t => t.occurred_on <= today())
-                          .reduce(
-                            (v, t) =>
-                              v +
-                              (t.account_id === a.id
-                                ? t.type === 'income'
-                                  ? Number(t.amount)
-                                  : -Number(t.amount)
-                                : 0) +
-                              (t.type === 'transfer' && t.to_account_id === a.id ? Number(t.amount) : 0),
-                            0,
-                          ),
-                      a.currency === 'USD' ? 'USD' : 'EUR',
-                    )}
-                  </strong>
-                </div>
-              ))
-            )}
-          </div>
-          <div className="panel">
-            <div className="panel-head">
-              <div>
-                <p className="eyebrow">RICORRENZE</p>
-                <h2>Prossime entrate e uscite</h2>
-              </div>
-              <button className="text-button" onClick={() => setTab('recurring')}>
-                Gestisci
-              </button>
-            </div>
-            {recurring
-              .filter(r => r.active)
-              .slice(0, 5)
-              .map(r => (
-                <div className="compact-row" key={r.id}>
-                  <div>
-                    <b>{r.description}</b>
-                    <small>
-                      {dateLabel(r.next_due)} · {r.category ?? 'Senza categoria'}
-                    </small>
-                  </div>
-                  <strong className={r.type === 'income' ? 'green' : r.type === 'expense' ? 'red' : 'neutral'}>
-                    {r.type === 'income' ? '+' : r.type === 'expense' ? '−' : '↔ '}
-                    {formatAmount(Number(r.amount), accountCurrency(r.account_id, r.currency))}
-                  </strong>
-                </div>
-              ))}
-            {recurring.filter(r => r.active).length === 0 && (
-              <div className="empty small-empty">Nessuna ricorrenza attiva.</div>
-            )}
-            <button
-              className="secondary full-width"
-              onClick={() => void generateDue()}
-              disabled={busy || !recurring.some(r => r.active && r.next_due <= today())}
-            >
-              Controlla ora
-            </button>
-          </div>
-          <div className="panel">
-            <div className="panel-head">
-              <div>
-                <p className="eyebrow">ANALISI MENSILE</p>
-                <h2>Uscite per categoria</h2>
-              </div>
-              <button className="text-button" onClick={() => setTab('reports')}>
-                Report
-              </button>
-            </div>
-            {hasUnavailableFx ? (
-              <div className="empty small-empty">
-                Riepilogo temporaneamente sospeso: il cambio online non è disponibile.
-              </div>
-            ) : dashboardCategories.length === 0 ? (
-              <div className="empty small-empty">Nessuna uscita per {dashboardMonth}.</div>
-            ) : (
-              dashboardCategories.slice(0, 8).map(([name, value]) => (
-                <div className="compact-row" key={name}>
-                  <b>{name}</b>
-                  <strong className="red">{euro(value, displayCurrency)}</strong>
-                </div>
-              ))
-            )}
-          </div>
-        </section>
-        <section className="panel recent-panel">
-          <div className="panel-head">
-            <div>
-              <p className="eyebrow">ULTIMA ATTIVITÀ</p>
-              <h2>Movimenti recenti</h2>
-            </div>
-            <button
-              className="primary"
-              onClick={() => {
-                newTransaction()
-                setTab('transactions')
-              }}
-            >
-              <Plus size={17} /> Nuovo movimento
-            </button>
-          </div>
-          <TransactionList
-            rows={transactions.slice(0, 6)}
-            accounts={accounts}
-            categories={categories}
-            onEdit={editTransaction}
-            onDelete={deleteTransaction}
-            formatAmount={formatAmount}
-          />
-          {transactions.length === 0 && <div className="empty">Nessun movimento presente.</div>}
-        </section>
-      </>
+          )}
+        </div>
+      </section>
+      {affording && allowance && <AffordDialog available={allowance.amount} next={allowance.nextIncomeDate} onClose={() => setAffording(false)} />}
+      <AlignBalance />
     </>
+  )
+}
+
+export function Head({ title, action, onAction }: { title: string; action?: string; onAction?: () => void }) {
+  return (
+    <div className="panel-head">
+      <h2>{title}</h2>
+      {action && (
+        <button className="text-button" onClick={onAction}>
+          {action}
+        </button>
+      )}
+    </div>
+  )
+}
+
+function Tip({ icon, title, text, onClose, children }: { icon: ReactNode; title: string; text?: string; onClose?: () => void; children: ReactNode }) {
+  return (
+    <section className="panel tip">
+      <span className="account-icon">{icon}</span>
+      <div className="grow">
+        <b>{title}</b>
+        {text && <small>{text}</small>}
+      </div>
+      <div className="tip-actions">{children}</div>
+      {onClose && (
+        <button className="icon-btn" onClick={onClose} aria-label="Nascondi">
+          <X size={16} />
+        </button>
+      )}
+    </section>
   )
 }

@@ -74,7 +74,7 @@ fun planNotifications(
                 "Hai speso ${format(line.spent, c)} su ${format(line.budget.amount, c)} (oltre di ${format(-(line.remaining ?: 0.0), c)}).")
             else PlannedNotification(key, NotificationKind.BUDGET,
                 "Budget quasi esaurito: ${line.categoryName}",
-                "Hai usato il ${((line.ratio ?: 0.0) * 100).toInt()}%: restano ${format(line.remaining ?: 0.0, c)} per questo mese.")
+                "Hai usato il ${percent(line.ratio ?: 0.0)}%: restano ${format(line.remaining ?: 0.0, c)} per questo mese.")
         }
     }
     return out

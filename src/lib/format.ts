@@ -1,9 +1,9 @@
 import type { Currency } from './currency'
 import type { Tx, TxType } from '../types'
-import { formatCurrency } from './currency'
+import { displayCurrency } from './currency'
 
 export const AUTH_REDIRECT_URL = 'https://finanzepersonali-domss.vercel.app'
-export const euro = (n: number, currency: Currency = 'EUR') => formatCurrency(n, currency)
+export const euro = (n: number, currency: Currency = 'EUR') => displayCurrency(n, currency)
 export const today = () => {
   const d = new Date()
   return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-')
@@ -14,16 +14,6 @@ export const kindLabel = (t: TxType) => (t === 'income' ? 'Entrata' : t === 'exp
 /** Tipo di un movimento registrato: le rettifiche del saldo non sono vere entrate o uscite. */
 export const txKindLabel = (t: Pick<Tx, 'type' | 'is_adjustment'>) =>
   t.is_adjustment ? (t.type === 'income' ? 'Rettifica in aumento' : 'Rettifica in diminuzione') : kindLabel(t.type)
-export const accentTextColor = (hex: string) => {
-  const channels = hex
-    .slice(1)
-    .match(/.{2}/g)
-    ?.map(part => parseInt(part, 16) / 255) ?? [0.65, 0.94, 0.42]
-  const luminance = channels
-    .map(channel => (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4))
-    .reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0)
-  return luminance > 0.42 ? '#0b1220' : '#f8fafc'
-}
 export const emptyTx = () => ({
   description: '',
   amount: '',
@@ -35,6 +25,7 @@ export const emptyTx = () => ({
   account_id: '',
   to_account_id: '',
   notes: '',
+  person_debt_id: '',
   /** Parti del movimento diviso: category = id della categoria oppure "legacy:<nome>". Vuoto = non diviso. */
   splits: [] as { category: string; amount: string }[],
 })
@@ -61,5 +52,6 @@ export const emptyRecurring = () => ({
   day_of_month: Number(today().slice(8, 10)),
   start_date: today(),
   end_date: '',
+  spread_monthly: false,
   notes: '',
 })

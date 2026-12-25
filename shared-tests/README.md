@@ -19,6 +19,7 @@ se una delle due non viene aggiornata, i test lo segnalano prima della pubblicaz
 | `transaction-filters.json` | `filterTransactions` | `filterTransactions` (`TransactionFilters.kt`) |
 | `balance-adjustment.json` | `parseBalance`, `balanceDifference` (`src/lib/balanceAdjustment.ts`) | stesse funzioni in `Adjustments.kt` |
 | `split-categories.json` | `splitParts` (`src/lib/splits.ts`) | `splitParts` (`Splits.kt`) |
+| `version-3.json` | `categoryTree.ts`, `entryHelpers.ts`, `moneyTools.ts` (`tests/version3.test.mjs`) | `CategoryTree.kt`, `EntryHelpers.kt`, `MoneyTools.kt` (`Version3Test.kt`) |
 | `upcoming-rules.json` | `upcomingRules` (`src/lib/recurringSettlement.ts`) | `upcomingRules` (`RecurringSettlement.kt`) |
 
 Le righe usano gli stessi campi delle tabelle Supabase (`occurred_on`, `next_due`, `interval_count`…).

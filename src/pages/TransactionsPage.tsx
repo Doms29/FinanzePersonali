@@ -1,5 +1,6 @@
 import type { Currency } from '../lib/currency'
-import { Camera, Download, Plus, ReceiptText, Search, X } from 'lucide-react'
+import { Camera, Download, FileUp, Plus, ReceiptText, Search, X } from 'lucide-react'
+import { CategoryOptions } from '../components/CategoryIcon'
 import { TransactionList } from '../components/TransactionList'
 import { emptyTx, euro } from '../lib/format'
 import { MAX_SPLITS } from '../lib/splits'
@@ -21,7 +22,9 @@ export function TransactionsPage() {
     setFilters,
     formatAmount,
     accountCurrency,
-    newTransaction,
+    newEntry,
+    setTab,
+    debts,
     editTransaction,
     saveTransaction,
     deleteTransaction,
@@ -43,15 +46,16 @@ export function TransactionsPage() {
       <section className="page-section">
         <div className="page-heading">
           <div>
-            <p className="eyebrow">REGISTRO FINANZIARIO</p>
             <h1>Movimenti</h1>
-            <p className="muted">Registra entrate, uscite e trasferimenti tra conti.</p>
           </div>
           <div className="heading-actions">
             <button className="secondary" onClick={txCsv}>
               <Download size={16} /> Esporta CSV
             </button>
-            <button className="primary" onClick={newTransaction}>
+            <button className="secondary" onClick={() => setTab('import')}>
+              <FileUp size={16} /> Importa
+            </button>
+            <button className="primary" onClick={() => newEntry()}>
               <Plus size={17} /> Nuovo
             </button>
           </div>
@@ -86,11 +90,7 @@ export function TransactionsPage() {
           />
           <select value={filters.category} onChange={e => setFilters({ ...filters, category: e.target.value })}>
             <option value="all">Tutte le categorie</option>
-            {categories.map(c => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
+            <CategoryOptions categories={categories} />
             {[...new Set(transactions.filter(t => !t.category_id && t.category).map(t => t.category as string))]
               .sort()
               .map(name => (
@@ -103,8 +103,7 @@ export function TransactionsPage() {
         <div className="panel list-panel">
           <div className="panel-head">
             <h2>{filtered.length} movimenti</h2>
-            <span className="muted">Filtri applicati in tempo reale</span>
-          </div>
+                      </div>
           {filtered.length === 0 ? (
             <div className="empty">Nessun movimento corrisponde ai filtri selezionati.</div>
           ) : (
@@ -122,7 +121,6 @@ export function TransactionsPage() {
           <div className="panel form-panel">
             <div className="panel-head">
               <div>
-                <p className="eyebrow">{editingTx ? 'MODIFICA' : 'NUOVA REGISTRAZIONE'}</p>
                 <h2>{editingTx ? 'Modifica movimento' : 'Nuovo movimento'}</h2>
               </div>
               <button
@@ -264,13 +262,7 @@ export function TransactionsPage() {
                           {row.category.startsWith('legacy:') && (
                             <option value={row.category}>Valore storico: {row.category.slice(7)}</option>
                           )}
-                          {categories
-                            .filter(c => c.kind === 'both' || c.kind === txForm.type)
-                            .map(c => (
-                              <option key={c.id} value={c.id}>
-                                {c.name}
-                              </option>
-                            ))}
+                          <CategoryOptions categories={categories} type={txForm.type} />
                         </select>
                         <input
                           aria-label={`Importo della parte ${index + 1}`}
@@ -337,13 +329,7 @@ export function TransactionsPage() {
                   {txForm.category === '__legacy__' && (
                     <option value="__legacy__">Valore storico: {txForm.categoryLegacy}</option>
                   )}
-                  {categories
-                    .filter(c => c.kind === 'both' || c.kind === txForm.type)
-                    .map(c => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
+                  <CategoryOptions categories={categories} type={txForm.type} />
                 </select>
                 {txForm.type !== 'transfer' && (
                   <button
@@ -421,6 +407,21 @@ export function TransactionsPage() {
                   />
                 </div>
               </div>
+              {debts.length > 0 && txForm.type !== 'transfer' && (
+                <div className="field span-2">
+                  <label htmlFor="tx-debt">{txForm.type === 'income' ? 'Ti stanno restituendo dei soldi?' : 'Stai restituendo dei soldi?'}</label>
+                  <select id="tx-debt" value={txForm.person_debt_id} onChange={e => setTxForm({ ...txForm, person_debt_id: e.target.value })}>
+                    <option value="">No</option>
+                    {debts
+                      .filter(d => (d.direction === 'they_owe') === (txForm.type === 'income'))
+                      .map(d => (
+                        <option key={d.id} value={d.id}>
+                          {d.person}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              )}
               <div className="field span-2 form-actions">
                 <button className="primary" disabled={busy}>
                   {busy ? 'Salvataggio…' : editingTx ? 'Salva modifiche' : 'Salva movimento'}

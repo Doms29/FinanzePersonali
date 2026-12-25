@@ -1,16 +1,14 @@
 import type { Currency } from '../lib/currency'
-import { AlignBalanceDialog } from '../components/AlignBalanceDialog'
+import { AlignBalance } from '../components/AlignBalanceDialog'
 import { Pencil, Scale, Trash2, WalletCards } from 'lucide-react'
 import { calculateAccountBalance } from '../lib/accountBalance'
 import { euro, today } from '../lib/format'
-import { upcomingRules } from '../lib/recurringSettlement'
 import { useFinance } from '../state/FinanceContext'
 
 export function AccountsPage() {
   const {
     accounts,
     transactions,
-    recurring,
     busy,
     accountForm,
     setAccountForm,
@@ -18,9 +16,7 @@ export function AccountsPage() {
     setEditingAccount,
     formatAmount,
     saveAccount,
-    aligningAccount,
     setAligningAccount,
-    alignBalance,
     deleteAccount,
   } = useFinance()
   return (
@@ -127,7 +123,7 @@ export function AccountsPage() {
                   <small>Saldo iniziale {euro(Number(a.opening_balance), a.currency === 'USD' ? 'USD' : 'EUR')}</small>
                   {a.notes && <p>{a.notes}</p>}
                   <button className="secondary full-width" onClick={() => setAligningAccount(a)}>
-                    <Scale size={15} /> Allinea saldo
+                    <Scale size={15} /> Controlla il saldo
                   </button>
                 </article>
               )
@@ -136,16 +132,7 @@ export function AccountsPage() {
           </div>
         </div>
       </section>
-      {aligningAccount && (
-        <AlignBalanceDialog
-          account={aligningAccount}
-          balance={calculateAccountBalance(aligningAccount.id, aligningAccount.opening_balance, transactions, today())}
-          upcoming={upcomingRules(recurring, aligningAccount.id, today())}
-          busy={busy}
-          onClose={() => setAligningAccount(null)}
-          onSave={alignBalance}
-        />
-      )}
+      <AlignBalance />
     </>
   )
 }

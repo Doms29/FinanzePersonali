@@ -5,6 +5,7 @@ import type { ActionContext } from './useFinanceData'
 import { dateLabel, emptyRecurring, today } from '../lib/format'
 import { errorMessage } from '../lib/errorMessage'
 import { supabase } from '../lib/supabase'
+import { spreadMonths } from '../lib/moneyTools'
 import { useEffect, useRef, useState } from 'react'
 
 /** Ricorrenze: modulo, salvataggio, eliminazione e generazione dei movimenti in scadenza (sul server). */
@@ -72,6 +73,7 @@ export function useRecurringActions({ session, messages, data }: ActionContext) 
         start_date: recForm.start_date || null,
         end_date: recForm.end_date || null,
         notes: recForm.notes.trim(),
+        ...(recForm.spread_monthly || recurring.find(r => r.id === editingRec)?.spread_monthly ? { spread_monthly: recForm.spread_monthly && spreadMonths({ frequency: recForm.frequency, interval_count: Number(recForm.interval_count) }) !== null } : {}),
       }
       const result = editingRec
         ? await supabase.from('recurring_rules').update(payload).eq('id', editingRec)
@@ -104,6 +106,7 @@ export function useRecurringActions({ session, messages, data }: ActionContext) 
       day_of_month: r.day_of_month || 1,
       start_date: r.start_date ?? r.next_due,
       end_date: r.end_date ?? '',
+      spread_monthly: r.spread_monthly ?? false,
       notes: r.notes ?? '',
     })
   }
