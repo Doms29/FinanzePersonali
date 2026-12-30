@@ -21,6 +21,17 @@ class RevolutPaymentsTest {
         assertEquals(ParsedPayment("expense", 3.5, "EUR", "Bar Roma", null), parseRevolutNotification("", "Paid €3.50 at Bar  Roma"))
     }
 
+    // Testo nuovo di Revolut (fine dicembre 2026), con importi e negozi inventati.
+    @Test fun readsTheNewSpentWording() {
+        val shop = ParsedPayment("expense", 42.5, "EUR", "Negozio", null)
+        for (text in listOf("🛍 You spent €42.50\nEUR balance: €7.50", "🛍️ You spent €42.50 EUR balance: €7.50", "🛍 You spent €42.50\n⚠️ EUR balance: €0", "You spent €42.50.", "You spent €42.50"))
+            assertEquals(text, shop, parseRevolutNotification("Negozio", text))
+        assertEquals(ParsedPayment("expense", 1200.0, "EUR", "Negozio", "Vacanze"), parseRevolutNotification("Negozio", "🛍 You spent €1,200\nVacanze balance: €10"))
+        assertNull(parseRevolutNotification("Your week", "You spent €200 this week"))
+        assertNull(parseRevolutNotification("Your week", "You spent €200 this week\nTap to see more"))
+        assertNull(parseRevolutNotification("Payment declined ❌", "You spent €5\nEUR balance: €1"))
+    }
+
     @Test fun readsIncomeWithEnglishThousands() {
         assertEquals(ParsedPayment("income", 1200.0, "EUR", "Azienda Di Prova Srl", null), parseRevolutNotification("You received €1,200", "Payment received from Azienda  Di Prova Srl. Tap for details"))
         assertEquals(1234567.89, parseEnglishAmount("1,234,567.89")!!, 1e-9)

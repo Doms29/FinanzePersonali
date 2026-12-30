@@ -29,6 +29,8 @@ internal data class PaymentEvent(
 
 private const val AMOUNT = "([€$])\\s?(\\d[\\d.,]*)"
 private val PAID = Regex("\\bPaid $AMOUNT at (.+)", RegexOption.IGNORE_CASE)
+/** Testo usato da fine dicembre 2026: "You spent €42.50", poi il saldo. Il negozio è solo nel titolo; frasi come "You spent €200 this week" non passano. */
+private val SPENT = Regex("^[^\\p{L}\\p{N}]*You spent $AMOUNT[^\\p{L}\\p{N}]*(?:([^\\n:]+?) balance:[\\s\\S]*)?$", RegexOption.IGNORE_CASE)
 private val RECEIVED = Regex("^You received $AMOUNT", RegexOption.IGNORE_CASE)
 private val RECEIVED_FROM = Regex("\\bPayment received from (.+?)(?:\\.\\s*Tap for details.*)?$", RegexOption.IGNORE_CASE)
 private val POCKET = Regex("([\\p{L}\\p{N}][^\\n:]*?) Balance:", RegexOption.IGNORE_CASE)
@@ -41,6 +43,8 @@ internal fun parseEnglishAmount(value: String): Double? {
     return if (ENGLISH_NUMBER.matches(clean)) clean.replace(",", "").toDouble().takeIf { it > 0 } else null
 }
 
+/** Nome del pocket; "EUR" è il conto principale, non un pocket. */
+private fun pocketName(value: String?): String? = value?.trim()?.takeUnless { it.isEmpty() || it.matches(Regex("[A-Z]{3}")) }
 private fun cleanName(value: String): String = value.replace(Regex("\\s+"), " ").trim().trimEnd('.').take(200)
 
 internal fun parseRevolutNotification(title: String, text: String): ParsedPayment? {
@@ -52,13 +56,17 @@ internal fun parseRevolutNotification(title: String, text: String): ParsedPaymen
         return ParsedPayment("income", amount, currency(match.groupValues[1]), sender.ifEmpty { "Entrata Revolut" }, null)
     }
     // Il titolo di un pagamento riuscito è il nome del negozio: si controlla la frase intera, non il nome.
-    val match = PAID.find(text) ?: return null
     if (heading.startsWith("Payment ", true) && REJECTED.containsMatchIn(heading) || heading.startsWith("Verify ", true)) return null
+    SPENT.find(text.trim())?.let { match ->
+        val amount = parseEnglishAmount(match.groupValues[2]) ?: return null
+        return ParsedPayment("expense", amount, currency(match.groupValues[1]), cleanName(heading).ifEmpty { "Pagamento Revolut" }, pocketName(match.groupValues[3]))
+    }
+    val match = PAID.find(text) ?: return null
     val amount = parseEnglishAmount(match.groupValues[2]) ?: return null
     val rest = match.groupValues[3].substringBefore('⚠')
     val merchant = if (heading.isNotEmpty() && rest.startsWith(heading, true)) heading else rest
     val balanceLine = text.substring(match.range.first).let { it.substringAfter('\n', it.substringAfter('⚠', "")) }
-    val pocket = POCKET.find(balanceLine)?.groupValues?.get(1)?.trim()?.takeUnless { it.matches(Regex("[A-Z]{3}")) }
+    val pocket = POCKET.find(balanceLine)?.groupValues?.get(1).let(::pocketName)
     return ParsedPayment("expense", amount, currency(match.groupValues[1]), cleanName(merchant).ifEmpty { "Pagamento Revolut" }, pocket)
 }
 
